@@ -4,7 +4,7 @@ import CollapsibleThought from './CollapsibleThought';
 import ChatBubbleMessage from './ChatBubbleMessage';
 import AiImage from './AiImage';
 
-const ChatMessage = React.memo(({ msg, thought, messageImageMap, getTextToRender, setShowMemories, loading, modelUsed, loadingFinished, lastBubble }) => {
+const ChatMessage = React.memo(({ msg, thought, messageImageMap, getTextToRender, setShowMemories, loading, modelUsed, loadingFinished, lastBubble, regenerateResponse, editingMsg, startEditMessage }) => {
 
   const getUserBubbleClass = (msgModel) => {
     return msgModel === 'gemini-2.5-flash-lite'
@@ -77,8 +77,35 @@ const ChatMessage = React.memo(({ msg, thought, messageImageMap, getTextToRender
           );
         })()}
 
-        {msg.role === 'assistant' && (() => {
+        {msg.role === 'user' && (
+          <div className="mt-1 flex justify-end">
+            {editingMsg && editingMsg.id === msg.id ? (
+              <button
+                type='button'
+                title='Cancel edit (ESC)'
+                onClick={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))}
+                className='text-gray-400 hover:text-red-500 dark:text-gray-500 dark:hover:text-red-400 transition-all active:scale-90 cursor-pointer'
+              >
+                <svg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' strokeWidth={1.5} stroke='currentColor' className='size-4'>
+                  <path strokeLinecap='round' strokeLinejoin='round' d='M6 18 18 6M6 6l12 12' />
+                </svg>
+              </button>
+            ) : (
+              <button
+                type='button'
+                title='Edit message'
+                onClick={() => startEditMessage && startEditMessage(msg)}
+                className='text-gray-400 hover:text-blue-500 dark:text-gray-500 dark:hover:text-blue-400 transition-all active:scale-90 cursor-pointer'
+              >
+                <svg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' strokeWidth={1.5} stroke='currentColor' className='size-4'>
+                  <path strokeLinecap='round' strokeLinejoin='round' d='m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L6.832 19.82a4.5 4.5 0 0 1-1.897 1.13l-2.685.8.8-2.685a4.5 4.5 0 0 1 1.13-1.897L16.863 4.487Zm0 0L19.5 7.125' />
+                </svg>
+              </button>
+            )}
+          </div>
+        )}
 
+        {msg.role === 'assistant' && (() => {
           let isHelperArrived = false;
           try {
             const parsed = JSON.parse(msg.content);
@@ -89,7 +116,19 @@ const ChatMessage = React.memo(({ msg, thought, messageImageMap, getTextToRender
 
           return isHelperArrived && (
             <div className="mt-2 text-xs text-gray-500 dark:text-gray-400 italic border-t border-gray-200 dark:border-gray-700 p-2 font-normal flex justify-between items-center gap-2">
-              <span>Model: {msg.model === 'gemini-2.5-flash-lite' ? ' Advanced' : msg.model === 'image' ? ' ImageGen' : ' Basic'}</span>
+              <span className='inline-flex items-center gap-2'>
+                Model: {msg.model === 'gemini-2.5-flash-lite' ? ' Reasoning' : msg.model === 'image' ? ' ImageGen' : ' Chat'}
+                <button
+                  type='button'
+                  onClick={() => regenerateResponse && regenerateResponse(msg)}
+                  title='Regenerate response'
+                  className={`transition-all active:scale-90 rounded-full ${loading ? 'opacity-40 pointer-events-none' : 'hover:text-blue-500 dark:hover:text-blue-400 cursor-pointer'}`}
+                >
+                  <svg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' strokeWidth={1.5} stroke='currentColor' className='size-4'>
+                    <path strokeLinecap='round' strokeLinejoin='round' d='M19.5 12c0-1.232-.046-2.453-.138-3.662a4.006 4.006 0 0 0-3.7-3.7 48.678 48.678 0 0 0-7.324 0 4.006 4.006 0 0 0-3.7 3.7c-.017.22-.032.441-.046.662M19.5 12l3-3m-3 3-3-3m-12 3c0 1.232.046 2.453.138 3.662a4.006 4.006 0 0 0 3.7 3.7 48.656 48.656 0 0 0 7.324 0 4.006 4.006 0 0 0 3.7-3.7c.017-.22.032-.441.046-.662M4.5 12l3 3m-3-3-3 3' />
+                  </svg>
+                </button>
+              </span>
               <div className="flex gap-2">
                 {msg.memoryStatus === 'permanent' || msg.memoryStatus === 'both' ? <span onClick={() => setShowMemories(true)} className="inline-flex cursor-pointer rounded-2xl items-center px-2 py-0.5 text-xs font-normal transition-all bg-yellow-100 dark:bg-yellow-900 hover:bg-yellow-200 dark:hover:bg-yellow-900/60 text-yellow-800 dark:text-yellow-200">Memory Updated</span> : null}
               </div>

@@ -12,7 +12,8 @@ const MessageInput = React.memo(({
   loading,
   uploading,
   model,
-  imageGen,
+  editingMsg,
+  cancelEdit,
   isDragging,
   handleDragOver,
   handleDragLeave,
@@ -30,15 +31,11 @@ const MessageInput = React.memo(({
   handleDocFileChange,
   handleImgUpload,
   handleImgFileChange,
-  setImageGen,
-  creativeRP,
-  setCreativeRP,
-  advanceReasoning,
-  setAdvanceReasoning,
-  webSearch,
-  setWebSearch,
+
+
+
   handleStop,
-  imageGenAvailable,
+  handleModelToggle,
   glassMode
 }) => {
   const addFilesMenuRef = useRef(null);
@@ -46,7 +43,7 @@ const MessageInput = React.memo(({
 
   const getSendButtonClass = () => {
     if (loading || uploading || !input.trim()) return 'bg-gray-200 dark:bg-[rgb(60,60,60)] cursor-not-allowed text-gray-400 dark:text-gray-500';
-    return imageGen ? 'bg-gradient-to-r from-orange-500 to-orange-600 hover:from-orange-600 hover:to-orange-700 shadow-lg shadow-orange-500/30' : model === 'gemini-2.5-flash-lite' ? 'bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 shadow-lg shadow-blue-500/30' : 'bg-gradient-to-r from-green-600 to-green-700 hover:from-green-700 hover:to-green-800 shadow-lg shadow-green-500/30';
+    return model === 'gemini-2.5-flash-lite' ? 'bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 shadow-lg shadow-blue-500/30' : 'bg-gradient-to-r from-green-600 to-green-700 hover:from-green-700 hover:to-green-800 shadow-lg shadow-green-500/30';
   };
 
   useEffect(() => {
@@ -203,7 +200,7 @@ const MessageInput = React.memo(({
           onChange={(e) => setInput(String(e.target.value))}
           onKeyPress={handleKeyPress}
           onPaste={handlePaste}
-          placeholder={`${imageGen ? 'Enter Image Generation/Edit prompt...' : `Ask anything... (Model: ${model === 'gemini-2.5-flash-lite' ? 'Advanced' : 'Basic'})`}`}
+          placeholder="Ask anything..."
 
           className={`w-full bg-transparent flex font-normal select-text selection:bg-blue-500/30 items-center px-4 py-3 resize-none outline-none transition-all rounded-2xl text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500`}
           minRows={1}
@@ -220,7 +217,7 @@ const MessageInput = React.memo(({
           />
           <input
             type="file"
-            accept={model === 'gemini-2.5-flash-lite' ? '.pdf,.mp4,.mp3,.wav,.txt,.md,.doc,.docx,application/pdf,text/plain,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,video/mp4,video/mpeg,audio/mpeg,audio/wav' : '.txt,.md'}
+            accept='.txt,.md,text/plain,text/markdown'
             className="hidden"
             ref={fileDocInputRef}
             onChange={handleDocFileChange}
@@ -236,8 +233,8 @@ const MessageInput = React.memo(({
                 className={`absolute z-40 w-max h-max left-4 flex flex-col bottom-8 overflow-hidden bg-white/95 dark:bg-[rgb(60,60,60)]/95 backdrop-blur-xl rounded-2xl shadow-2xl border border-gray-200 dark:border-gray-600`}
                 ref={addFilesMenuRef}
               >
-                {!imageGen && <button onClick={() => { fileDocInputRef.current?.click() }} className='p-4 pb-1 text-nowrap hover:scale-105 active:scale-100 transition-all'>Upload Files</button>}
-                <button onClick={handleImgUpload} className={`p-4 ${!imageGen && 'pt-2'}  text-nowrap hover:scale-105 active:scale-100 transition-all`}>Upload Image</button>
+                <button onClick={() => { fileDocInputRef.current?.click() }} className='p-4 pb-1 text-nowrap hover:scale-105 active:scale-100 transition-all'>Upload Files</button>
+                <button onClick={handleImgUpload} className='p-4 pt-2 text-nowrap hover:scale-105 active:scale-100 transition-all'>Upload Image</button>
               </motion.div>
             }
           </AnimatePresence>
@@ -264,102 +261,33 @@ const MessageInput = React.memo(({
 
           </motion.button>
 
+          <motion.button
+            type='button'
+            whileTap={{ scale: 0.92 }}
+            onClick={handleModelToggle}
+            title={model === 'gemini-2.5-flash-lite' ? 'Thinking is ON' : 'Thinking is OFF'}
+            className={`flex items-center justify-center px-3 rounded-xl text-base font-medium transition-all active:scale-95 ${model === 'gemini-2.5-flash-lite' ? 'bg-blue-800/90 dark:bg-blue-700/90 text-white border border-blue-900/50 dark:border-blue-600/50' : 'border border-gray-500 text-gray-500'}`}
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="size-6">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M9.75 3.104v5.714a2.25 2.25 0 0 1-.659 1.591L5 14.5M9.75 3.104c-.251.023-.501.05-.75.082m.75-.082a24.301 24.301 0 0 1 4.5 0m0 0v5.714c0 .597.237 1.17.659 1.591L19.8 15.3M14.25 3.104c.251.023.501.05.75.082M19.8 15.3l-1.57.393A9.065 9.065 0 0 1 12 15a9.065 9.065 0 0 0-6.23-.693L5 14.5m14.8.8 1.402 1.402c1.232 1.232.65 3.318-1.067 3.611A48.309 48.309 0 0 1 12 21c-2.773 0-5.491-.235-8.135-.687-1.718-.293-2.3-2.379-1.067-3.61L5 14.5" />
+            </svg>
+
+            <div className='pl-2'>Thinking</div>
+          </motion.button>
+
+          {editingMsg && (
+            <motion.button
+              type='button'
+              whileTap={{ scale: 0.92 }}
+              onClick={cancelEdit}
+              title='Cancel edit (ESC)'
+              className='flex items-center justify-center px-3 rounded-xl text-xs font-medium transition-all bg-red-50 dark:bg-red-900/30 text-red-600 dark:text-red-400 border border-red-100 dark:border-red-800 hover:opacity-80 active:scale-90'
+            >
+              ✕ Cancel edit
+            </motion.button>
+          )}
+
           <div className='overflow-y-auto flex flex-nowrap gap-1 flex-grow rounded-2xl'>
-            <AnimatePresence>
-              {imageGenAvailable &&
-                <motion.button
-                  type="button"
-                  title="Generate Images"
-                  initial={{ opacity: 0.5 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  whileTap={{ scale: 0.97 }}
-                  onClick={() => { setImageGen(!imageGen); setShowAddFiles(false) }}
-                  className={`p-2 rounded-2xl w-48 transition-all text-center text-nowrap border ${imageGen
-                    ? 'bg-orange-50 dark:bg-orange-900/30 border-orange-200 dark:border-orange-800 text-orange-600 dark:text-orange-300'
-                    : 'bg-gray-50 dark:bg-[rgb(60,60,60)] border-gray-200 dark:border-gray-600 text-gray-500 hover:bg-gray-100 dark:hover:bg-[rgb(70,70,70)] dark:text-gray-400'
-                    }`}
-                >
-                  <div className='flex gap-2 items-center justify-center'>
-                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="size-6">
-                      <path strokeLinecap="round" strokeLinejoin="round" d="m2.25 15.75 5.159-5.159a2.25 2.25 0 0 1 3.182 0l5.159 5.159m-1.5-1.5 1.409-1.409a2.25 2.25 0 0 1 3.182 0l2.909 2.909m-18 3.75h16.5a1.5 1.5 0 0 0 1.5-1.5V6a1.5 1.5 0 0 0-1.5-1.5H3.75A1.5 1.5 0 0 0 2.25 6v12a1.5 1.5 0 0 0 1.5 1.5Zm10.5-11.25h.008v.008h-.008V8.25Zm.375 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Z" />
-                    </svg>
-
-                    <div className='flex gap-1'>Image <span className='hidden md:block'> Generation</span></div>
-                  </div>
-                </motion.button>}
-            </AnimatePresence>
-
-            <AnimatePresence>
-              {model === 'gemma-3-27b-it' && !imageGen && (
-                <motion.button
-                  type="button"
-                  title="More Creative Responses (can make mistake on factual answers)"
-                  initial={{ opacity: 0.5 }}
-                  animate={{ opacity: 1 }}
-                  whileTap={{ scale: 0.98 }}
-                  onClick={() => setCreativeRP(!creativeRP)}
-                  className={`p-2 rounded-2xl w-48 text-center text-nowrap transition-colors border ${creativeRP
-                    ? 'bg-green-50 dark:bg-green-900/30 border-green-200 dark:border-green-800 text-green-600 dark:text-green-300'
-                    : 'bg-gray-50 dark:bg-[rgb(60,60,60)] border-gray-200 dark:border-gray-600 text-gray-500 hover:bg-gray-100 dark:hover:bg-[rgb(70,70,70)] dark:text-gray-400'
-                    }`}
-                >
-                  <div className='flex gap-2 items-center justify-center'>
-                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth="1.5" stroke="currentColor" className="size-6">
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M9.813 15.904 9 18.75l-.813-2.846a4.5 4.5 0 0 0-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 0 0 3.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 0 0 3.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 0 0-3.09 3.09ZM18.259 8.715 18 9.75l-.259-1.035a3.375 3.375 0 0 0-2.455-2.456L14.25 6l1.036-.259a3.375 3.375 0 0 0 2.455-2.456L18 2.25l.259 1.035a3.375 3.375 0 0 0 2.456 2.456L21.75 6l-1.035.259a3.375 3.375 0 0 0-2.456 2.456ZM16.894 20.567 16.5 21.75l-.394-1.183a2.25 2.25 0 0 0-1.423-1.423L13.5 18.75l1.183-.394a2.25 2.25 0 0 0 1.423-1.423l.394-1.183.394 1.183a2.25 2.25 0 0 0 1.423 1.423l1.183.394-1.183.394a2.25 2.25 0 0 0-1.423 1.423Z" />
-                    </svg>
-                    <div>Creative Mode</div>
-                  </div>
-                </motion.button>
-              )}
-
-              {model === 'gemini-2.5-flash-lite' && !imageGen && (
-                <>
-                  <motion.button
-                    type="button"
-                    title="Advance Multi-Step Reasoning"
-                    initial={{ opacity: 0.5 }}
-                    animate={{ opacity: 1 }}
-                    whileTap={{ scale: 0.98 }}
-                    onClick={() => setAdvanceReasoning(!advanceReasoning)}
-                    className={`p-2 rounded-2xl w-48 text-center text-nowrap transition-colors border ${advanceReasoning
-                      ? 'bg-blue-50 dark:bg-blue-900/30 border-blue-200 dark:border-blue-800 text-blue-600 dark:text-blue-300'
-                      : 'bg-gray-50 dark:bg-[rgb(60,60,60)] border-gray-200 dark:border-gray-600 text-gray-500 hover:bg-gray-100 dark:hover:bg-[rgb(70,70,70)] dark:text-gray-400'
-                      }`}
-                  >
-                    <div className='flex gap-2 justify-center'>
-                      <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth="1.5" stroke="currentColor" className="size-6">
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M9.75 3.104v5.714a2.25 2.25 0 0 1-.659 1.591L5 14.5M9.75 3.104c-.251.023-.501.05-.75.082m.75-.082a24.301 24.301 0 0 1 4.5 0m0 0v5.714c0 .597.237 1.17.659 1.591L19.8 15.3M14.25 3.104c.251.023.501.05.75.082M19.8 15.3l-1.57.393A9.065 9.065 0 0 1 12 15a9.065 9.065 0 0 0-6.23-.693L5 14.5m14.8.8 1.402 1.402c1.232 1.232.65 3.318-1.067 3.611A48.309 48.309 0 0 1 12 21c-2.773 0-5.491-.235-8.135-.687-1.718-.293-2.3-2.379-1.067-3.61L5 14.5" />
-                      </svg>
-                      <div className='flex gap-1'><span className='hidden md:block'>Advance</span> Reasoning</div>
-
-                    </div>
-                  </motion.button>
-
-                  {/* <motion.button
-                    type="button"
-                    title="Search Web for latest info"
-                    initial={{ opacity: 0.5 }}
-                    animate={{ opacity: 1 }}
-                    whileTap={{ scale: 0.98 }}
-                    onClick={() => setWebSearch(!webSearch)}
-                    className={`p-2 rounded-2xl w-48 text-center text-nowrap transition-colors border ${webSearch
-                      ? 'bg-purple-50 dark:bg-purple-900/30 border-purple-200 dark:border-purple-800 text-purple-600 dark:text-purple-300'
-                      : 'bg-gray-50 dark:bg-[rgb(60,60,60)] border-gray-200 dark:border-gray-600 text-gray-500 hover:bg-gray-100 dark:hover:bg-[rgb(70,70,70)] dark:text-gray-400'
-                      }`}
-                  >
-                    <div className='flex gap-2 justify-center'>
-                      <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth="1.5" stroke="currentColor" className="size-6">
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M12 21a9.004 9.004 0 0 0 8.716-6.747M12 21a9.004 9.004 0 0 1-8.716-6.747M12 21c2.485 0 4.5-4.03 4.5-9S14.485 3 12 3m0 18c-2.485 0-4.5-4.03-4.5-9S9.515 3 12 3m0 0a8.997 8.997 0 0 1 7.843 4.582M12 3a8.997 8.997 0 0 0-7.843 4.582m15.686 0A11.953 11.953 0 0 1 12 10.5c-2.998 0-5.74-1.1-7.843-2.918m15.686 0A8.959 8.959 0 0 1 21 12c0 .778-.099 1.533-.284 2.253m0 0A17.919 17.919 0 0 1 12 16.5c-3.162 0-6.133-.815-8.716-2.247m0 0A9.015 9.015 0 0 1 3 12c0-1.605.42-3.113 1.157-4.418" />
-                      </svg>
-
-                      <div className='block'>Web Search</div>
-
-                    </div>
-                  </motion.button> */}
-                </>
-              )}
-            </AnimatePresence>
           </div>
 
           <motion.button

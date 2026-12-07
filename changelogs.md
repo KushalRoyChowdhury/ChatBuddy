@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 *The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html)*.
 
+## [3.0.0] - 2026-12-06
+**MAJOR ARCHITECTURAL UPGRADE**
+
+### Added
+- **OpenAI-compatible API support**: Custom chat completions endpoint URLs — bring any OpenAI-compatible provider. Google-only lock removed.
+- **Customizable Context Window** in Settings *(32k to 1M)*.
+- **Edit Prompt**: Edit any previous prompt and re-send; old exchange is replaced.
+- **Regenerate Response**: Re-roll any assistant response with one click.
+- Thinking toggle moved into the prompt bar.
+
+### Changed
+- **Custom endpoint & API key are now MANDATORY** — no more optional/fallback hosted keys.
+- Memory system rework.
+- Improved permanent memory reliability.
+- Removed recent-chat memory *(permanent memory only)*.
+- Image attachments older than 24hrs are purged *(was 48hrs)*.
+- End-of-response tag parsing: title/bio tags stripped from the UI and delivered as structured JSON.
+- Timestamp metadata (`<metadata>`) only injected on the current prompt.
+- Drive sync now includes Custom Endpoint, Basic Model & Context Window settings.
+- Access token refresh is now forced with per-user token caching — no more auth drops on long sessions.
+
 ## [2.5.2] - 2026-04-18
 
 ### Changed

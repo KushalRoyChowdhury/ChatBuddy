@@ -1,9 +1,9 @@
 # 💬 ChatBuddy - Your Intelligent Conversational AI
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Version](https://img.shields.io/badge/version-2.5-blue)](changelogs.md)
+[![Version](https://img.shields.io/badge/version-3.0-blue)](changelogs.md)
 
-Welcome to ChatBuddy, a feature-rich web application that brings the power of advanced AI models to your browser, powered by the Gemini API.
+Welcome to ChatBuddy, a feature-rich web application that brings advanced AI models to your browser — connect **any OpenAI-compatible provider** via a custom endpoint URL and API key.
 
 ### [![Live Demo](https://img.shields.io/badge/Try%20Live%20Now-Click%20Here-brightgreen)](https://chatbuddy2026.onrender.com)
 
@@ -15,15 +15,15 @@ Welcome to ChatBuddy, a feature-rich web application that brings the power of ad
 -   **💬 Multi-Chat Support**: Manage multiple conversations at once. Each chat is saved independently, allowing you to switch between different topics and contexts without losing your history.
 -   **🖼️ Image Sharing**: Upload and discuss images directly in the chat.
 -   **🎬 Video & Audio Sharing**: Share video and audio files with the Advanced Model.
--   **📂 File Sharing**: Share documents and text files (`PDF`, `TXT`, `DOCX`, etc.).
--   **🧠 Multiple Models**: Seamlessly switch between a fast, general-purpose model (*`gemma-4-31b-it`*) and advanced model for complex tasks, tools, and features (*`gemini-3.1-flash-lite-preview`*).
+-   **📂 File Sharing**: Share documents and text files.
+-   **🔌 Bring Your Own Provider**: Any OpenAI-compatible endpoint with your own API key and model names.
 -   **💭 Advanced Reasoning Mode**: A special mode for the Advanced model to tackle complex problems step-by-step.
 -   **🤔 Model Thinking Transparency**: See the AI's reasoning process.
 -   **🔎 Google Search & URL Context**: The advanced model can access web for up-to-date information.
 -   **📝 Persistent State**: Your session is saved in `localStorage` and can be synced with Google Drive.
 -   **🔄 Cross-Device Sync**: Sync your chat history and memories across multiple devices via Google Drive.
--   **🧠 Advanced Memory System**: A sophisticated memory system to maintain context and learn from conversations.
--   **🔧 Full Configurability**: Tailor the AI's behavior with custom instructions and your own API key.
+-   **🧠 Advanced Memory System**: A diff-based memory protocol — the AI remembers, forgets, and updates facts about you automatically and reliably.
+-   **🔧 Full Configurability**: Custom instructions, endpoint URL, API key, model names, and a **customizable context window** in Settings.
 -   **💻 Rich Markdown & Code Rendering**: Full GFM Markdown and LaTeX support.
 -   **🛠️ Utility Features**: Export/import chats, memories, and full app data.
 -   **📱 Responsive Design**: A clean, modern, and fully responsive UI.
@@ -39,7 +39,6 @@ Welcome to ChatBuddy, a feature-rich web application that brings the power of ad
 -   [![Node.js](https://img.shields.io/badge/Node.js-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 -   [![Express.js](https://img.shields.io/badge/Express.js-000000?logo=express&logoColor=white)](https://expressjs.com/)
 -   [![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-38B2AC?logo=tailwind-css&logoColor=white)](https://tailwindcss.com/)
--   [![Google Gemini](https://img.shields.io/badge/Google_Gemini-4285F4?logo=google-gemini&logoColor=white)](https://ai.google.dev/)
 
 <details>
 <summary>⚙️ Technologies Used</summary>
@@ -53,7 +52,6 @@ Welcome to ChatBuddy, a feature-rich web application that brings the power of ad
     -   `react-syntax-highlighter` for code highlighting.
 -   **Backend**:
     -   Node.js with Express
-    -   `@google/genai` SDK for AI models.
     -   `googleapis` for Google Drive sync.
     -   `express-fileupload` for file uploads.
     -   `pako` for data compression.
@@ -68,7 +66,7 @@ Welcome to ChatBuddy, a feature-rich web application that brings the power of ad
 
 ## 🚀 Getting Started
 
-To use ChatBuddy locally, you'll need to set up both the frontend and the backend. For self-hosting, a Google Cloud project with OAuth2 Consent Setup & Gemini API Key is required first.
+To use ChatBuddy locally, you'll need to set up both the frontend and the backend.
 
 ### Prerequisites
 
@@ -119,61 +117,25 @@ For a detailed explanation of the project structure, please see the [Project Str
 
 ---
 
-## 🤖 AI Models & API Keys
+### How to get your API Key & Endpoint:
 
-Powered by the official Google AI SDK (`@google/genai`).
+A **custom endpoint URL and API key are required** — any OpenAI-compatible provider works.
 
-### Public Version Limits
-
-The hosted version's demo access has strict rate limits. It is **highly recommended** to use your own free Gemini API key for a better experience.
-
-| FEATURE               | DEMO ACCESS                         | PERSONAL API KEY                  |
-| --------------------- | ----------------------------------- | --------------------------------- |
-| **Context Window**    | Basic: 4k / Advanced: 64k           | Basic: 8k / Advanced: 128k        |
-| **Rate Limits (RPM)** | Basic: 5 / Advanced: 3              | Basic: 30 / Advanced: 15          |
-| **Rate Limits (RPD)** | Basic: 1000 / Advanced: 100         | Basic: 14,400 / Advanced: 500     |
-
-*Context Sizes mentioned here uses server-side truncation*.
-
-For details on data handling, please refer to the [Privacy Policy](PrivacyPolicy.md).
-
----
-
-Official API RateLimits for free tier of model used in this project *(Updated as of: 2026 March)*:
-
-| MODEL (Free Tier)                  | RPM    | RPD      | TPM      |
-| ---------------------------------- | ------ | -------- | -------- |
-| **gemma-4-31b-it**                 | 30     | 14,400   | 15,000   |
-| **gemini-3.1-flash-lite-preview**  | 15     | 500      | 250,000  |
-
-### How to get your Gemini API Key:
-
-1.  Go to [Google AI Studio](https://aistudio.google.com).
-2.  Click "Create API key".
-3.  Paste the key into the "Gemini API Key" field in the ChatBuddy **Options** menu.
+1.  Paste the **endpoint URL** and **API key** into the ChatBuddy **Options** menu.
+2.  Set your model names and pick a context window.
 
 ---
 
 ## 🛠️ How the Memory System Works
 
-ChatBuddy uses a dual-model architecture. A helper model manages memory based on your conversation.
+The **main model** manages memory inline via a **diff-based protocol** — it appends memory directives (`[bio: +remember]` / `[bio: -forget]` / update pairs) at the end of its response, which ChatBuddy parses silently and never shows in the UI.
 
-**Helper Model Actions**:
-```json
-{
-  "action": "remember",
-  "target": ["User's name is Alex."]
-}
-```
--   `"action"`: Can be `remember`, `forget`, `update`, or `temp`.
--   `"target"`: The information to act upon.
-
--   AI can also remember things based on context.
--   AI can reference recent conversations even in different chat sessions. To delete recent context delete the chat.
+**Memory Actions**:
+-   `remember` — store a fact permanently.
+-   `forget` — remove a fact.
+-   `update` — replace an old fact with a new one.
 
 You can view and manage permanent memories from the `Saved Memories` modal.
-
-*Memory is managed by model `gemma-4-26b-a4b-it`*.
 
 ---
 
@@ -213,14 +175,8 @@ This project is licensed under the MIT License. See the [LICENSE](LICENSE) file 
 
 ---
 
-## ⚠️ Disclaimer
-
-**Version 2.0 and above is not backward compatible with data from v1.X.** Due to significant data structure changes, older `.json` files & chats cannot be imported. Permanent Memories will be migrated automatically.
-
----
-
 *Thank you for using ChatBuddy!*
 
 ---
 
-*v2.5.2 - By [KushalRoyChowdhury](https://github.com/KushalRoyChowdhury)* 
+*v3.0.0 - By [KushalRoyChowdhury](https://github.com/KushalRoyChowdhury)*

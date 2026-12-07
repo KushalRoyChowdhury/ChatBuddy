@@ -29,6 +29,13 @@ const Modals = React.memo(({
     setSystemPrompt,
     apiKey,
     setApiKey,
+    customEndpointUrl,
+    setCustomEndpointUrl,
+    customBasicModel,
+    setCustomBasicModel,
+
+    contextWindowIndex,
+    setContextWindowIndex,
     setShowResetConfirm,
     showResetConfirm,
     handleResetApp,
@@ -54,8 +61,8 @@ const Modals = React.memo(({
     showMergeConflict,
     handleOverwriteLocal,
     handleOverwriteRemote,
-    usage,
-    imageGenAvailable,
+
+
     glassMode,
     setGlassMode
 }) => {
@@ -448,29 +455,61 @@ const Modals = React.memo(({
                         </div>
 
                         <div className="p-6 overflow-y-auto flex-grow space-y-6 custom-scrollbar">
-                            <div>
-                                <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
-                                    Gemini API Key
-                                </label>
-                                <input
-                                    type="password"
-                                    value={apiKey}
-                                    onChange={(e) => setApiKey(e.target.value)}
-                                    className={inputClass}
-                                    placeholder="Optional: Use your own key"
-                                />
-                                <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">
-                                    Get your Gemini key for free: Google AI Studio {'>'} API Keys {'>'} Generate
-                                </p>
-                                <p className="text-xs text-amber-800 dark:text-amber-200 mt-3 p-3 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800/50 rounded-lg">
-                                    NOTE: Use your PERSONAL API key to use the app with Higher Limits and
-                                    larger Context Window. PUBLIC ACCESS has stricter Rate Limits and
-                                    limited Context Window. Changing API KEY does not change model behavior/personality.
-                                </p>
+                            <div className='border border-gray-200 dark:border-gray-700 p-3 mt-3 rounded-xl bg-gray-50/50 dark:bg-black/20 space-y-3'>
+                                    <div>
+                                        <label className='block text-xs font-medium text-gray-600 dark:text-gray-300 mb-1'>
+                                            API Key
+                                        </label>
+                                        <input
+                                            type="password"
+                                            value={apiKey}
+                                            onChange={(e) => setApiKey(e.target.value)}
+                                            className={inputClass}
+                                            placeholder="Bearer auth for your endpoint"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className='block text-xs font-medium text-gray-600 dark:text-gray-300 mb-1'>
+                                            Endpoint URL
+                                        </label>
+                                        <input
+                                            type='url'
+                                            value={customEndpointUrl}
+                                            onChange={(e) => setCustomEndpointUrl(e.target.value)}
+                                            className={inputClass}
+                                            placeholder='https://your-endpoint.example.com/v1'
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className='block text-xs font-medium text-gray-600 dark:text-gray-300 mb-1'>
+                                            Model
+                                        </label>
+                                        <input
+                                            type='text'
+                                            value={customBasicModel}
+                                            onChange={(e) => setCustomBasicModel(e.target.value)}
+                                            className={inputClass}
+                                            placeholder='e.g. gemma-4-31b-it'
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className='block text-xs font-medium text-gray-600 dark:text-gray-300 mb-1'>
+                                            Context Window: {['32k', '128k', '256k', '512k', '1M'][contextWindowIndex]}
+                                        </label>
+                                        <input
+                                            type='range'
+                                            min='0'
+                                            max='4'
+                                            step='1'
+                                            value={contextWindowIndex}
+                                            onChange={(e) => setContextWindowIndex(Number(e.target.value))}
+                                            className='w-full accent-blue-600 cursor-pointer'
+                                        />
+                                    </div>
                             </div>
 
                             <div className='border border-gray-200 dark:border-gray-700 p-3 rounded-xl bg-gray-50/50 dark:bg-black/20'>
-                                <button onClick={() => setGlassMode(!glassMode)} className="w-full active:scale-[0.98] transition-all flex items-center justify-between group">
+                            <button onClick={() => setGlassMode(!glassMode)} className="w-full active:scale-[0.98] transition-all flex items-center justify-between group">
                                     <div className="text-left">
                                         <div className="text-sm font-medium text-gray-900 dark:text-white">Advanced Rendering</div>
                                         <div className='text-gray-500 dark:text-gray-400 text-xs mt-1'>
@@ -483,51 +522,7 @@ const Modals = React.memo(({
                                 </button>
                             </div>
 
-                            <div className='border border-gray-200 dark:border-gray-700 p-3 rounded-xl bg-gray-50/50 dark:bg-black/20'>
-                                <div className="text-sm font-medium text-gray-900 dark:text-white mb-3">
-                                    Today's Usage <span className='text-xs text-gray-500 font-normal dark:text-gray-400 italic'>(BETA)</span>
-                                </div>
 
-                                <div className="space-y-3 pr-3">
-                                    <div className='flex items-center gap-3'>
-                                        <div className='w-24 text-sm text-gray-600 dark:text-gray-300'>Basic Model</div>
-                                        <div title={`${Math.round((usage.basic / (apiKey.trim().length === 39 ? 1500 : 200)) * 100)}%`} className="flex-1 h-2 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden">
-                                            <div
-                                                className={`h-full rounded-full ${(usage.basic / (apiKey.trim().length === 39 ? 1500 : 200) * 100) < 40 ? 'bg-green-500' :
-                                                    (usage.basic / (apiKey.trim().length === 39 ? 1500 : 200) * 100) < 80 ? 'bg-yellow-500' : 'bg-red-500'
-                                                    }`}
-                                                style={{ width: `${(usage.basic / (apiKey.trim().length === 39 ? 1500 : 200)) * 100}%` }}
-                                            />
-                                        </div>
-                                    </div>
-
-                                    <div className='flex items-center gap-3'>
-                                        <div className='w-24 text-sm text-gray-600 dark:text-gray-300'>Adv. Model</div>
-                                        <div title={`${Math.round((usage.advance / (apiKey.trim().length === 39 ? 500 : 50)) * 100)}%`} className="flex-1 h-2 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden">
-                                            <div
-                                                className={`h-full rounded-full ${(usage.advance / (apiKey.trim().length === 39 ? 500 : 50) * 100) < 40 ? 'bg-green-500' :
-                                                    (usage.advance / (apiKey.trim().length === 39 ? 500 : 50) * 100) < 80 ? 'bg-yellow-500' : 'bg-red-500'
-                                                    }`}
-                                                style={{ width: `${(usage.advance / (apiKey.trim().length === 39 ? 500 : 50) * 100)}%` }}
-                                            />
-                                        </div>
-                                    </div>
-
-                                    {imageGenAvailable && (
-                                        <div className='flex items-center gap-3'>
-                                            <div className='w-24 text-sm text-gray-600 dark:text-gray-300'>Image Gen</div>
-                                            <div className="flex-1 h-2 bg-gray-200 dark:bg-gray-700 rounded-full overflow-hidden">
-                                                <div
-                                                    className={`h-full rounded-full ${(usage.image / (apiKey.trim().length === 39 ? 100 : 25) * 100) < 40 ? 'bg-green-500' :
-                                                        (usage.image / (apiKey.trim().length === 39 ? 100 : 25) * 100) < 80 ? 'bg-yellow-500' : 'bg-red-500'
-                                                        }`}
-                                                    style={{ width: `${(usage.image / (apiKey.trim().length === 39 ? 100 : 25)) * 100}%` }}
-                                                />
-                                            </div>
-                                        </div>
-                                    )}
-                                </div>
-                            </div>
 
                             <div className="pt-4 flex flex-col md:flex-row gap-3 border-t border-gray-200 dark:border-gray-700">
                                 <button
@@ -824,9 +819,9 @@ const Modals = React.memo(({
                                     <br /><br />
                                     Basic Model Supports ~12k Context Window. Advance Model Supports ~64k Context Window (DEMO ACCESS).
                                     <br /><br />
-                                    Rate Limits in DEMO ACCESS are: Basic Model (5RPM / 100 RPD), Advance Model (3 RPM / 50 RPD){imageGenAvailable && ', Image Generation (1RPM, 25RPD)'}.
+                                    Rate Limits in DEMO ACCESS are: Basic Model (5RPM / 100 RPD), Advance Model (3 RPM / 50 RPD).
                                     <br /><br />
-                                    Rate Limits in PERSONAL KEY ACCESS are: Basic (30 RPM / 1,500 RPD), Advance (15 RPM / 500 RPD){imageGenAvailable && ', Image Generation (10RPM, 100RPD)'}.
+                                    Rate Limits in PERSONAL KEY ACCESS are: Basic (30 RPM / 1,500 RPD), Advance (15 RPM / 500 RPD).
                                     <br /><br />
                                     Additionally the app Source Code is available on 👉{' '}
                                     <a

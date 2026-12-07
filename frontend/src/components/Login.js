@@ -29,10 +29,7 @@ const PrivacyModal = ({ onClose }) => (
           </p>
         </div>
         <p className="mb-4 text-xs text-gray-500">
-          *Uploaded files are stored for 48 hours on Google Cloud (according to <a href="https://ai.google.dev/gemini-api/docs/files" target="_blank" rel="noopener noreferrer" className="text-blue-500 hover:underline">Gemini Files API Policy</a>).
-        </p>
-        <p className="text-xs italic text-gray-400">
-          To avoid file save in external project consider using your own API Key.
+          *Uploaded files are stored for 24 hours.
         </p>
       </div>
       <button

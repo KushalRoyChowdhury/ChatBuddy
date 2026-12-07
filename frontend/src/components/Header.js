@@ -2,8 +2,7 @@ import React from 'react';
 
 const Header = React.memo(({
   model,
-  handleModelToggle,
-  toggleSidebar,
+    toggleSidebar,
   glassMode,
   isSidebarOpen
 }) => {
@@ -17,8 +16,7 @@ const Header = React.memo(({
           <h1 className="text-xl font-bold text-gray-900 dark:text-white">ChatBuddy</h1>
         </div>
         <div className="">
-          <button onClick={handleModelToggle} className={`w-32 text-center px-4 py-2 rounded-full text-sm font-medium transition-all shadow-sm ${model === 'gemini-2.5-flash-lite' ? 'bg-gradient-to-r from-blue-500 to-blue-600 text-white shadow-blue-500/30 hover:shadow-blue-500/50 active:scale-[0.97]' : 'bg-gradient-to-r from-green-500 to-green-600 text-white shadow-green-500/30 hover:shadow-green-500/50 active:scale-[0.97]'}`}>{model === 'gemini-2.5-flash-lite' ? 'Advanced' : 'Basic'}</button>
-        </div>
+                  </div>
       </div>
     </header>
   );

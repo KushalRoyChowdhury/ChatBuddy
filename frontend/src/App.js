@@ -72,6 +72,10 @@ export default function App() {
   const [model, setModel] = useState(() => sessionStorage.getItem('selectedModel') || 'gemma-3-27b-it');
   const [systemPrompt, setSystemPrompt] = useState(() => localStorage.getItem('systemPrompt') || '');
   const [apiKey, setApiKey] = useState(() => localStorage.getItem('geminiApiKey') || '');
+  const [customEndpointUrl, setCustomEndpointUrl] = useState(() => localStorage.getItem('customEndpointUrl') || '');
+  const [customBasicModel, setCustomBasicModel] = useState(() => localStorage.getItem('customBasicModel') || '');
+
+  const [contextWindowIndex, setContextWindowIndex] = useState(() => Number(localStorage.getItem('contextWindowIndex')) || 1);
   const [memories, setMemories] = useState(() => {
     try {
       const saved = localStorage.getItem('chatMemories');
@@ -87,6 +91,7 @@ export default function App() {
     }
   });
   const [loading, setLoading] = useState(false);
+    const [editingMsg, setEditingMsg] = useState(null); // user message being edited
   const [showRespondingIndicator, setShowRespondingIndicator] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [isViewingBottom, setIsViewingBottom] = useState(false);
@@ -95,7 +100,7 @@ export default function App() {
   const [userProfile, setUserProfile] = useState(null);
   const [showMergeConflict, setShowMergeConflict] = useState(false);
 
-  const [usage, setUsage] = useState({ "basic": 0, "advance": 0, "image": 0 });
+
 
 
   // --- New/Modified State ---
@@ -140,13 +145,13 @@ export default function App() {
       }
 
       const now = Date.now();
-      const FORTY_EIGHT_HOURS = 48 * 60 * 60 * 1000;
+      const TWENTY_FOUR_HOURS = 24 * 60 * 60 * 1000;
 
       const filtered = parsed.filter(obj => {
         if (!obj || !obj.saved) return false;
 
         const diff = now - new Date(obj.saved).getTime();
-        return diff < FORTY_EIGHT_HOURS;
+        return diff < TWENTY_FOUR_HOURS;
       });
 
       return filtered;
@@ -170,12 +175,12 @@ export default function App() {
       }
 
       const now = Date.now();
-      const FORTY_EIGHT_HOURS = 48 * 60 * 60 * 1000;
+      const TWENTY_FOUR_HOURS = 24 * 60 * 60 * 1000;
 
       const filtered = parsed.filter(obj => {
         if (!obj.saved) return false;
         const diff = now - new Date(obj.saved).getTime();
-        return diff < FORTY_EIGHT_HOURS;
+        return diff < TWENTY_FOUR_HOURS;
       });
 
       return filtered;
@@ -190,9 +195,9 @@ export default function App() {
   const [showMemories, setShowMemories] = useState(false);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [advanceReasoning, setAdvanceReasoning] = useState(false);
-  const [creativeRP, setCreativeRP] = useState(false);
-  const [webSearch, setWebSearch] = useState(false);
+
+
+
   const [showImportExportOptions, setShowImportExportOptions] = useState(false);
   const [showExportOptions, setShowExportOptions] = useState(false);
   const [showImportConfirm, setShowImportConfirm] = useState(false);
@@ -206,7 +211,7 @@ export default function App() {
   const [fileDocs, setFileDocs] = useState([]);
   const [isDragging, setIsDragging] = useState(false);
   const fileDocInputRef = useRef(null);
-  const [imageGen, setImageGen] = useState(false);
+
   const [tapBottom, setTapBottom] = useState();
   const [fileName, setFileName] = useState(false);
   const [showNotAvailablePopup, setShowNotAvailablePopup] = useState(false);
@@ -242,7 +247,10 @@ export default function App() {
       thinkingProcesses,
       uploadedImages,
       messageImageMap,
-      userNickname
+      userNickname,
+      customEndpointUrl,
+      customBasicModel,
+      contextWindowIndex
     };
 
     try {
@@ -265,7 +273,7 @@ export default function App() {
     } catch (error) {
       console.error('Error saving data to Google Drive:', error);
     }
-  }, [isAuthenticated, chatSessions, model, systemPrompt, apiKey, memories, tempMemories, thinkingProcesses, uploadedImages, messageImageMap, userNickname]);
+  }, [isAuthenticated, chatSessions, model, systemPrompt, apiKey, memories, tempMemories, thinkingProcesses, uploadedImages, messageImageMap, userNickname, customEndpointUrl, customBasicModel, contextWindowIndex]);
 
 
   // --- State Persistence Effects ---
@@ -274,6 +282,10 @@ export default function App() {
   useEffect(() => { sessionStorage.setItem('selectedModel', model); }, [model]);
   useEffect(() => { localStorage.setItem('systemPrompt', systemPrompt); }, [systemPrompt]);
   useEffect(() => { localStorage.setItem('geminiApiKey', apiKey); }, [apiKey]);
+
+  useEffect(() => { localStorage.setItem('customEndpointUrl', customEndpointUrl); }, [customEndpointUrl]);
+  useEffect(() => { localStorage.setItem('customBasicModel', customBasicModel); }, [customBasicModel]);
+  useEffect(() => { localStorage.setItem('contextWindowIndex', contextWindowIndex); }, [contextWindowIndex]);
   useEffect(() => { localStorage.setItem('chatMemories', compress(JSON.stringify(memories), 6)); }, [memories]);
   useEffect(() => { localStorage.setItem('userNickname', userNickname); }, [userNickname]);
 
@@ -356,7 +368,7 @@ export default function App() {
             setTempMemories(driveData.data.tempMemories || []);
             setThinkingProcesses(driveData.data.thinkingProcesses || {});
             setUploadedImages(() => {
-              const FORTY_EIGHT_HOURS = 48 * 60 * 60 * 1000;
+              const TWENTY_FOUR_HOURS = 24 * 60 * 60 * 1000;
               const now = Date.now();
 
               const incoming = driveData.data.uploadedImages || [];
@@ -365,13 +377,13 @@ export default function App() {
                 ? incoming.filter(obj => {
                   if (!obj.saved || typeof obj.saved !== "string" || obj.saved.trim() === "") return false;
                   const diff = now - new Date(obj.saved).getTime();
-                  return diff < FORTY_EIGHT_HOURS;
+                  return diff < TWENTY_FOUR_HOURS;
                 })
                 : [];
             });
 
             setMessageImageMap(() => {
-              const FORTY_EIGHT_HOURS = 48 * 60 * 60 * 1000;
+              const TWENTY_FOUR_HOURS = 24 * 60 * 60 * 1000;
               const now = Date.now();
 
               const incoming = driveData.data.messageImageMap || [];
@@ -380,11 +392,15 @@ export default function App() {
                 ? incoming.filter(obj => {
                   if (!obj.saved || typeof obj.saved !== "string" || obj.saved.trim() === "") return false;
                   const diff = now - new Date(obj.saved).getTime();
-                  return diff < FORTY_EIGHT_HOURS;
+                  return diff < TWENTY_FOUR_HOURS;
                 })
                 : [];
             });
             setUserNickname(driveData.data.userNickname || '');
+            setCustomEndpointUrl(driveData.data.customEndpointUrl || '');
+            setCustomBasicModel(driveData.data.customBasicModel || '');
+
+            if (driveData.data.contextWindowIndex !== undefined) setContextWindowIndex(driveData.data.contextWindowIndex);
 
           }
         }
@@ -395,14 +411,14 @@ export default function App() {
     checkAuthStatus();
 
     const purgeExpiredImages = () => {
-      const FORTY_EIGHT_HOURS = 48 * 60 * 60 * 1000;
+      const TWENTY_FOUR_HOURS = 24 * 60 * 60 * 1000;
       const now = Date.now();
 
       setMessageImageMap(prev =>
         prev.filter(obj => {
           if (!obj.saved) return false;
           const diff = now - new Date(obj.saved).getTime();
-          return diff < FORTY_EIGHT_HOURS;
+          return diff < TWENTY_FOUR_HOURS;
         })
       );
     };
@@ -571,8 +587,8 @@ export default function App() {
     const header = `Chat Exported on ${new Date().toLocaleString()}\nCustom Instruction: ${systemPrompt || 'None'}\n------------------------------------------\n\n`;
     const chatContent = messages.map(msg => {
       const prefix = msg.role === 'user'
-        ? `[User - ${msg.model === 'gemini-2.5-flash-lite' ? 'Advanced' : 'Basic'}]`
-        : `[AI - ${msg.model === 'gemini-2.5-flash-lite' ? 'Advanced' : 'Basic'}]`;
+        ? `[User - ${msg.model === 'gemini-2.5-flash-lite' ? 'Reasoning' : 'Chat'}]`
+        : `[AI - ${msg.model === 'gemini-2.5-flash-lite' ? 'Reasoning' : 'Chat'}]`;
       let content = msg.content;
       if (msg.role === 'assistant') {
         try {
@@ -732,8 +748,25 @@ export default function App() {
     }
   };
 
-  const sendMessage = async () => {
-    if ((!input.trim()) || loading) return;
+  const sendMessage = async (overrides) => {
+    const _input = overrides?.input ?? input;
+    const _messages = overrides?.messages ?? messages;
+    if ((!_input.trim()) || loading) return;
+
+    // editing mode: nuke the edited user msg (+ everything after, incl assistant reply) and re-send normally
+    let _hist = _messages;
+    if (editingMsg) {
+      const session = chatSessions.find(s => s.chatID === activeChatId);
+      if (session) {
+        const eIdx = session.chat.findIndex(m => m.id === editingMsg.id);
+        if (eIdx !== -1) {
+          _hist = session.chat.slice(0, eIdx);
+          setChatSessions(prev => prev.map(s => s.chatID === activeChatId ? { ...s, chat: _hist } : s));
+          setMessages(_hist);
+        }
+      }
+      setEditingMsg(null);
+    }
 
     if (loading && abortControllerRef.current) {
       abortControllerRef.current.abort();
@@ -744,9 +777,9 @@ export default function App() {
     let messageID = Date.now();
     const userMessage = {
       role: 'user',
-      content: input,
-      model: imageGen ? 'image' : model,
-      id: messageID
+    content: _input,
+    model: model,
+    id: messageID
     };
 
     if (fileImgs.length > 0) {
@@ -847,42 +880,34 @@ export default function App() {
         .map(mem => mem.memory);
 
       const currentChatImageUris = finalUploadedImages
-        .filter(img => img.chatId === activeChatId)
+        .filter(img => img.chatId === activeChatId && img.fileId)
         .map(img => ({
-          uri: img.uri,
+          fileId: img.fileId,
           mimeType: img.mimeType,
           id: img.id
         }));
 
       let modelIndex = model === 'gemini-2.5-flash-lite' ? 1 : 0;
-      if (imageGen) {
-        modelIndex = 2;
-      }
       if (modelIndex === 0) {
-        setModelUsed("basic");
-      } else if (modelIndex === 1 && advanceReasoning) {
-        setModelUsed("advance+");
-      } else if (modelIndex === 2) {
-        setModelUsed("image");
-      }
-      else {
-        setModelUsed("advance");
+        setModelUsed("chat");
+      } else {
+        setModelUsed("reasoning");
       }
 
       const getSystemPrompt = () => {
         if (userNickname && systemPrompt) {
-          return `-- USER NAME "${userProfile.name.split(' ')[0]}" -- USER NICKNAME "${userNickname}" -- Instruction: ${systemPrompt}`;
+          return `-- User Info --\n* Name: ${userProfile.name.split(' ')[0]}\n* Nickname${userNickname}\n* Instruction: ${systemPrompt}`;
         } else if (userNickname) {
-          return `-- USER NAME "${userProfile.name.split(' ')[0]}" -- USER NICKNAME "${userNickname}" --`;
+          return `-- User Info --\n* Name: ${userProfile.name.split(' ')[0]}\n* Nickname: ${userNickname}`;
         }
         else if (!userNickname && systemPrompt) {
-          return `-- USER NAME "${userProfile.name.split(' ')[0]}" -- ${systemPrompt}`;
+          return `-- User Info --\n* Name: ${userProfile.name.split(' ')[0]}\n* Instruction: ${systemPrompt}`;
         }
-        return `-- USER NAME "${userProfile.name.split(' ')[0]}" --`;
+        return `-- User Name: ${userProfile.name.split(' ')[0]} --`;
       };
 
       const payload = {
-        history: messages.concat(userMessage).map(msg => {
+        history: _hist.concat(userMessage).map(msg => {
           if (
             msg.role === 'assistant' &&
             typeof msg.content === 'string' &&
@@ -904,11 +929,14 @@ export default function App() {
         apiKey: apiKey || "",
         email: localStorage.getItem('userEmail') || "",
         modelIndex: modelIndex,
-        creativeRP: creativeRP,
-        advanceReasoning: advanceReasoning,
-        webSearch: webSearch,
+
+
+
         images: currentChatImageUris,
         isFirst: isFirstMessage,
+        endpointUrl: customEndpointUrl || "",
+        model: (customBasicModel || model) || "",
+        contextWindow: [32000, 128000, 256000, 512000, 1024000][contextWindowIndex] || 128000,
         currentTitle: chatSessions.find(s => s.chatID === currentChatId)?.title || 'New Chat',
         zoneInfo: Intl.DateTimeFormat().resolvedOptions().timeZone
       };
@@ -949,7 +977,7 @@ export default function App() {
       const initialAssistantMessage = {
         role: 'assistant',
         content: '',
-        model: imageGen ? 'image' : model,
+        model: model,
         id: assistantMessageId
       };
 
@@ -1053,8 +1081,14 @@ export default function App() {
                   })
                 );
               } else if (event.type === 'title') {
-                // Handle title update immediately
-                const newTitle = event.content;
+                // Handle title update immediately — content may be a JSON-stringified payload
+                let newTitle = event.content;
+                try {
+                  const parsedTitle = JSON.parse(event.content);
+                  if (parsedTitle && typeof parsedTitle.title === 'string' && parsedTitle.title) {
+                    newTitle = parsedTitle.title;
+                  }
+                } catch (e) { /* plain-text title — use as-is */ }
                 setChatSessions(prevSessions => prevSessions.map(session =>
                   session.chatID === currentChatId
                     ? { ...session, title: newTitle }
@@ -1204,20 +1238,6 @@ export default function App() {
       setLoading(false);
       setShowRespondingIndicator(false);
       abortControllerRef.current = null;
-      try {
-        const usageResponse = await fetch(`${BACKEND_URL}/checkLimit`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: 'include',
-          body: JSON.stringify({ apiKey: apiKey || "" }),
-        });
-        if (usageResponse.ok) {
-          const usageData = await usageResponse.json();
-          setUsage(usageData);
-        }
-      } catch (error) {
-        console.error("Error fetching usage data:", error);
-      }
     }
   };
 
@@ -1257,26 +1277,7 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tapBottom]);
 
-  useEffect(() => {
-    setTapBottom(true);
-    const checkLimit = async () => {
-      try {
-        const usageResponse = await fetch(`${BACKEND_URL}/checkLimit`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          credentials: 'include',
-          body: JSON.stringify({ apiKey: apiKey || "" }),
-        });
-        if (usageResponse.ok) {
-          const usageData = await usageResponse.json();
-          setUsage(usageData);
-        }
-      } catch (error) {
-        console.error("Error fetching usage data:", error);
-      }
-    }
-    checkLimit();
-  }, []);
+
 
   const memoryUsagePercent = (memories.join('\n').length / MEMORY_LIMIT_CHARS) * 100;
 
@@ -1284,13 +1285,74 @@ export default function App() {
     return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
   };
 
+  // Regenerate an assistant response: nuke it (+anything after) and re-send the convo
+  const regenerateResponse = (msg) => {
+    if (loading) return;
+    const session = chatSessions.find(s => s.chatID === activeChatId);
+    if (!session) return;
+    const idx = session.chat.findIndex(m => m.id === msg.id);
+    if (idx === -1) return;
+    const precedingUser = [...session.chat.slice(0, idx)].reverse().find(m => m.role === 'user');
+    if (!precedingUser) return;
+
+    // nuke the assistant msg AND the user msg before it — sendMessage will re-add
+    // the user message itself, so the convo isn't duplicated
+    const userIdx = session.chat.findIndex(m => m.id === precedingUser.id);
+    const truncated = session.chat.slice(0, userIdx);
+    setChatSessions(prevSessions => prevSessions.map(s =>
+      s.chatID === activeChatId ? { ...s, chat: truncated } : s
+    ));
+    setMessages(truncated);
+    setInput(precedingUser.content);
+  setModel(precedingUser.model || model);
+  // pass overrides directly — no stale-closure race, no waiting for React commit
+  sendMessage({ input: precedingUser.content, messages: truncated });
+  };
+
+  // edit message: fill input with the user's prompt and wait for send/ESC-cancel
+  const startEditMessage = (msg) => {
+    if (loading) return;
+    setEditingMsg(msg);
+    setInput(msg.content);
+  };
+
+  const cancelEdit = () => {
+    setEditingMsg(null);
+    setInput('');
+  };
+
   const handleKeyPress = (e) => {
+    if (e.key === 'Escape' && editingMsg) {
+      e.preventDefault();
+      cancelEdit();
+      return;
+    }
     if (e.key === 'Enter') {
       if (!isMobileDevice() && !e.shiftKey) {
         e.preventDefault();
         sendMessage();
       }
     }
+  };
+
+  // scale images above 720p down, preserving ratio — pure canvas, no libs
+  const resizeImageIfNeeded = async (file) => {
+    if (!file.type.startsWith('image/')) return file;
+    const img = await new Promise((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = reject;
+      i.src = URL.createObjectURL(file);
+    });
+    const MAX_W = 1280, MAX_H = 720;
+    if (img.width <= MAX_W && img.height <= MAX_H) return file; // already <= 720p
+    const ratio = Math.min(MAX_W / img.width, MAX_H / img.height, 1);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(img.width * ratio);
+    canvas.height = Math.round(img.height * ratio);
+    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, file.type || 'image/jpeg', 0.9));
+    return blob ? new File([blob], file.name, { type: blob.type }) : file;
   };
 
   const uploadImg = async (filesWithId) => {
@@ -1312,7 +1374,9 @@ export default function App() {
 
     try {
       const formData = new FormData();
-      filesWithId.forEach(({ file }) => {
+      // scale oversized images (>720p) before upload
+      const processed = await Promise.all(filesWithId.map(async ({ file }) => ({ file: await resizeImageIfNeeded(file) })));
+      processed.forEach(({ file }) => {
         formData.append('image', file);
       });
 
@@ -1331,7 +1395,8 @@ export default function App() {
 
       const newUploadedImages = results.map((result, index) => ({
         chatId: activeChatId,
-        uri: result.uri,
+        fileId: result.fileId,
+        name: result.name,
         mimeType: result.mimeType,
         id: null,
         saved: new Date().toISOString(),
@@ -1374,22 +1439,15 @@ export default function App() {
     e.target.value = null;
 
     const validDocTypes = [
-      'application/pdf',
       'text/plain',
-      'text/markdown',
-      'application/msword',
-      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      'video/mp4',
-      'video/mpeg',
-      'audio/mpeg',
-      'audio/wav'
+      'text/markdown'
     ];
     setShowAddFiles(false);
 
     const validFiles = files.filter(file => validDocTypes.includes(file.type));
 
     if (validFiles.length !== files.length) {
-      alert("Some files were invalid. Please select valid documents (PDF, TXT, MD, DOC, DOCX, MP4, MP3, WAV).");
+      alert("Some files were invalid. Please select valid documents (TXT, MD).");
       if (validFiles.length === 0) return;
     }
 
@@ -1508,7 +1566,7 @@ export default function App() {
     uploadImg([newFile]);
   };
 
-  const imageGenAvailable = new Date() < new Date('2025-11-12');
+
 
   const lastBubble = () => {
     const activeChat = chatSessions.find(session => session.chatID === activeChatId);
@@ -1598,6 +1656,13 @@ export default function App() {
           setShowOptions={setShowOptions}
           apiKey={apiKey}
           setApiKey={setApiKey}
+          customEndpointUrl={customEndpointUrl}
+          setCustomEndpointUrl={setCustomEndpointUrl}
+          customBasicModel={customBasicModel}
+          setCustomBasicModel={setCustomBasicModel}
+
+          contextWindowIndex={contextWindowIndex}
+          setContextWindowIndex={setContextWindowIndex}
           setShowResetConfirm={setShowResetConfirm}
           showResetConfirm={showResetConfirm}
           handleResetApp={handleResetApp}
@@ -1627,14 +1692,17 @@ export default function App() {
           setShowMergeConflict={setShowMergeConflict}
           handleOverwriteLocal={handleOverwriteLocal}
           handleOverwriteRemote={handleOverwriteRemote}
-          usage={usage}
-          imageGenAvailable={imageGenAvailable}
+
+
           glassMode={glassMode}
           setGlassMode={setGlassMode}
         />
 
         <ChatLog
           messages={messages}
+          regenerateResponse={regenerateResponse}
+          editingMsg={editingMsg}
+          startEditMessage={startEditMessage}
           thinkingProcesses={thinkingProcesses[activeChatId] || []}
           messageImageMap={messageImageMap}
           getTextToRender={getTextToRender}
@@ -1663,7 +1731,10 @@ export default function App() {
           loading={loading}
           uploading={uploading}
           model={model}
-          imageGen={imageGen}
+          handleModelToggle={handleModelToggle}
+          editingMsg={editingMsg}
+          cancelEdit={cancelEdit}
+
           isDragging={isDragging}
           handleDragOver={handleDragOver}
           handleDragLeave={handleDragLeave}
@@ -1683,15 +1754,12 @@ export default function App() {
           handleDocFileChange={handleDocFileChange}
           handleImgUpload={handleImgUpload}
           handleImgFileChange={handleImgFileChange}
-          setImageGen={setImageGen}
+
           handleStop={handleStop}
-          creativeRP={creativeRP}
-          setCreativeRP={setCreativeRP}
-          advanceReasoning={advanceReasoning}
-          setAdvanceReasoning={setAdvanceReasoning}
-          webSearch={webSearch}
-          setWebSearch={setWebSearch}
-          imageGenAvailable={imageGenAvailable}
+
+
+
+
           glassMode={glassMode}
         />
       </main>

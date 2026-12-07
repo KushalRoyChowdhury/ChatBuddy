@@ -18,6 +18,9 @@ const ChatLog = React.memo(({
   setTapBottom,
   activeChatId,
   setShowMemories,
+  regenerateResponse,
+  editingMsg,
+  startEditMessage,
   fileImgs,
   fileDocs,
   loadingFinished,
@@ -71,10 +74,10 @@ const ChatLog = React.memo(({
             <p className="text-lg mb-3">{noChatGreet}</p>
             <div className="flex justify-center gap-4 mt-4">
               <div onClick={() => setModel('gemma-3-27b-it')} className="p-3 bg-green-50 dark:bg-green-900/30 border border-green-100 dark:border-green-800 hover:bg-green-100 dark:hover:bg-green-900/50 active:scale-95 transition-all rounded-2xl cursor-pointer">
-                <div className="font-medium w-24 text-green-600 dark:text-green-400">Basic</div>
+                <div className="font-medium w-24 text-green-600 dark:text-green-400">Chat</div>
               </div>
               <div onClick={() => setModel('gemini-2.5-flash-lite')} className="p-3 bg-blue-50 dark:bg-blue-900/30 border border-blue-100 dark:border-blue-800 hover:bg-blue-100 dark:hover:bg-blue-900/50 active:scale-95 transition-all rounded-2xl cursor-pointer">
-                <div className="font-medium w-24 text-blue-600 dark:text-blue-400">Advanced</div>
+                <div className="font-medium w-24 text-blue-600 dark:text-blue-400">Thinking</div>
               </div>
             </div>
             {systemPrompt.trim() && (
@@ -98,6 +101,9 @@ const ChatLog = React.memo(({
                   setShowMemories={setShowMemories}
                   loading={loading}
                   loadingFinished={loadingFinished}
+                  regenerateResponse={regenerateResponse}
+                  editingMsg={editingMsg}
+                  startEditMessage={startEditMessage}
                   modelUsed={modelUsed}
                   lastBubble={lastBubble}
                 />
