@@ -807,23 +807,7 @@ const Modals = React.memo(({
                         <div className="p-6 overflow-y-auto font-normal flex-grow space-y-6 custom-scrollbar">
                             <div className="p-5 bg-gray-50 dark:bg-white/5 rounded-xl border border-gray-100 dark:border-gray-700/50">
                                 <p className="text-sm text-gray-600 dark:text-gray-300 leading-relaxed">
-                                    ChatBuddy is a Free for All AI Chatapp. Available with 2 AI models (Basic and Advanced).
-                                    <br /><br />
-                                    Basic model: <span className="font-semibold text-gray-900 dark:text-white">Gemma 4 31B.</span> Best for Conversation & Role-Plays.
-                                    <br /><br />
-                                    Advanced model: <span className="font-semibold text-gray-900 dark:text-white">Gemini 3.1 Lite.</span> Best for Coding, Math, Reasoning & Web Tasks.
-                                    <br /><br />
-                                    <span className="font-semibold text-amber-600 dark:text-amber-400">NOTE:</span> Advance Reasoning Mode can take significantly longer time to respond on complex tasks.
-                                    <br /><br />
-                                    You can add your Gemini API key for Higher Rate Limits and Context Window (upto ~128k).
-                                    <br /><br />
-                                    Basic Model Supports ~12k Context Window. Advance Model Supports ~64k Context Window (DEMO ACCESS).
-                                    <br /><br />
-                                    Rate Limits in DEMO ACCESS are: Basic Model (5RPM / 100 RPD), Advance Model (3 RPM / 50 RPD).
-                                    <br /><br />
-                                    Rate Limits in PERSONAL KEY ACCESS are: Basic (30 RPM / 1,500 RPD), Advance (15 RPM / 500 RPD).
-                                    <br /><br />
-                                    Additionally the app Source Code is available on 👉{' '}
+                                    Source Code is available on 👉{' '}
                                     <a
                                         href="https://github.com/KushalRoyChowdhury/ChatBuddy"
                                         target="_blank"
@@ -841,7 +825,7 @@ const Modals = React.memo(({
                             <div className="text-center text-gray-500 dark:text-gray-400 text-sm">
                                 AI can make mistakes.
                                 <br />
-                                v2.5.2 (R-260418)
+                                v3.0.0 (R-261207)
                                 <br />
                                 By: Kushal Roy Chowdhury
                             </div>
