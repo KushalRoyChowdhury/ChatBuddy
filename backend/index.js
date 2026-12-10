@@ -484,6 +484,7 @@ app.post('/model', async (req, res) => {
 
             finalSystemPrompt += NL + '</system>';
             const openAIMessages = [{ role: 'system', content: finalSystemPrompt }];
+            let userTurnCount = 0;
             for (const msg of truncatedHistory) {
                 const role = msg.role === 'assistant' ? 'assistant' : 'user';
                 let content;
@@ -522,6 +523,7 @@ app.post('/model', async (req, res) => {
                 // only the LAST/current user prompt gets the metadata time prefix
                 if (role === 'user') {
                     const isLastUserMsg = msg === lastUserMsg;
+                    userTurnCount++;
                     let timeMetadata = '';
                     if (isLastUserMsg) {
                         const now = new Date();
@@ -537,9 +539,11 @@ app.post('/model', async (req, res) => {
                         timeMetadata = `<metadata> Time: ${now.toLocaleString('en-CA', optionsDate)} </metadata>`;
                     }
                     const isFirstInstruction = isFirst ? '\n<system> Must append your response with `[title:...]` to set a chat title based on conversation start. This is mandatory regardless of user prompt' : '';
-                    let wrappedText = timeMetadata + isFirstInstruction + NL + '<user> ' + content + ' </user>';
+                    const isTempTurn = isLastUserMsg && userTurnCount % 3 === 0;
+                    const tempInstruction = isTempTurn ? '\n<system> Must append your response with `[temp:...]` for a short-term context note summarizing last 3 turn user + assistant under 30 words. This is mandatory for this turn.' : '';
+                    let wrappedText = timeMetadata + isFirstInstruction + tempInstruction + NL + '<user> ' + content + ' </user>';
                     if (fileTags.length > 0) {
-                        wrappedText = timeMetadata + isFirstInstruction + NL + fileTags.join(NL) + NL + '<user> ' + content + ' </user>';
+                        wrappedText = timeMetadata + isFirstInstruction + tempInstruction + NL + fileTags.join(NL) + NL + '<user> ' + content + ' </user>';
                     }
                     if (contentParts.length > 0) {
                         contentParts.unshift({ type: 'text', text: wrappedText });
@@ -609,7 +613,7 @@ app.post('/model', async (req, res) => {
             let pendingTail = ''; // rolling hold-back buffer — may contain a trailing [bio]/[title] tag
             const MAX_TAIL = 400;
             let helperEmitted = false;
-            const endTagRegex = /\[(bio|title)[:=]([^\]]*)\]/g; // global — scan ALL tags in tail
+            const endTagRegex = /\[(bio|title|temp)[:=]([^\]]*)\]/g; // global — scan ALL tags in tail
 
             if (isStream) {
                 const streamSource = result.stream || result;
@@ -709,10 +713,19 @@ app.post('/model', async (req, res) => {
                     const addedStrings = [];
                     const removedStrings = [];
                     let mergedTitle = '';
+                    let mergedTemp = '';
                     for (const t of tags) {
                         const tagName = t[1];
                         const tagBody = t[2].trim();
-                        if (tagName === 'title') {
+                        if (tagName === 'temp') {
+                            // temp tag: short-term context note (plain string or JSON with temp/target key)
+                            mergedTemp = tagBody;
+                            try {
+                                const tp = JSON.parse(tagBody);
+                                if (tp && typeof tp.temp === 'string' && tp.temp) mergedTemp = tp.temp;
+                                else if (tp && Array.isArray(tp.target) && typeof tp.target[0] === 'string' && tp.target[0]) mergedTemp = tp.target[0];
+                            } catch (e) { /* plain string — use as-is */ }
+                        } else if (tagName === 'title') {
                             // title tag: plain string body (or JSON with title key)
                             mergedTitle = tagBody;
                             try {
@@ -746,8 +759,12 @@ app.post('/model', async (req, res) => {
                         }
                     }
                     // title-only response (no bio tags) — still needs a payload
-                    if (helperOutput.length === 0 && mergedTitle) {
+                    if (helperOutput.length === 0 && mergedTitle && !mergedTemp) {
                         helperOutput.push({ action: 'none', target: [], title: mergedTitle });
+                    }
+                    // temp note — ALWAYS the LAST helper JSON before [DONE]
+                    if (mergedTemp) {
+                        helperOutput.push({ action: 'temp', target: [mergedTemp], title: mergedTitle });
                     }
                     helperEmitted = true;
                 } else {

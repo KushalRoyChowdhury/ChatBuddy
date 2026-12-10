@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 *The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html)*.
 
+## [3.1.0] - 2026-12-11
+
+### Added
+- More accurate recent memory.
+
 ## [3.0.0] - 2026-12-06
 **MAJOR ARCHITECTURAL UPGRADE**
 
@@ -19,7 +24,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Custom endpoint & API key are now MANDATORY** — no more optional/fallback hosted keys.
 - Memory system rework.
 - Improved permanent memory reliability.
-- Removed recent-chat memory *(permanent memory only)*.
 - Image attachments older than 24hrs are purged *(was 48hrs)*.
 - End-of-response tag parsing: title/bio tags stripped from the UI and delivered as structured JSON.
 - Timestamp metadata (`<metadata>`) only injected on the current prompt.

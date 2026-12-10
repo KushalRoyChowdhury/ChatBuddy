@@ -895,8 +895,13 @@ export default function App() {
       }
 
       const getSystemPrompt = () => {
+        // Sentinel: '<><NONE><>' (case-sensitive) = hide identity entirely.
+        // Send only the instruction (if any) — never the profile name or nickname.
+        if (userNickname === '<><NONE><>') {
+          return systemPrompt ? `-- User Info --\n* Instruction: ${systemPrompt}` : '';
+        }
         if (userNickname && systemPrompt) {
-          return `-- User Info --\n* Name: ${userProfile.name.split(' ')[0]}\n* Nickname${userNickname}\n* Instruction: ${systemPrompt}`;
+          return `-- User Info --\n* Name: ${userProfile.name.split(' ')[0]}\n* Nickname: ${userNickname}\n* Instruction: ${systemPrompt}`;
         } else if (userNickname) {
           return `-- User Info --\n* Name: ${userProfile.name.split(' ')[0]}\n* Nickname: ${userNickname}`;
         }
@@ -1181,10 +1186,25 @@ export default function App() {
                     const newChat = [...session.chat];
                     const msgIndex = newChat.findIndex(msg => msg.id === assistantMessageId);
                     if (msgIndex !== -1) {
+                      const prevStatus = newChat[msgIndex].memoryStatus;
+                      const prevPerm = prevStatus === 'permanent' || prevStatus === 'both';
+                      const prevTemp = prevStatus === 'temporary' || prevStatus === 'both';
+                      const mergedPerm = prevPerm || permanentMemoryChanged;
+                      const mergedTemp = prevTemp || tempMemoryChanged;
+                      // temp arrives as an extra trailing helper event. Preserve the earlier
+                      // helper record ONLY if one actually exists; a temp-only turn still
+                      // needs the JSON wrapper so the message footer (Model:) renders.
+                      let nextContent = JSON.stringify(finalContentObj);
+                      if (action === 'temp') {
+                        try {
+                          const prev = JSON.parse(newChat[msgIndex].content);
+                          if (prev && typeof prev.response === 'string') nextContent = newChat[msgIndex].content;
+                        } catch (e) { /* raw text — wrap it below */ }
+                      }
                       newChat[msgIndex] = {
                         ...newChat[msgIndex],
-                        content: JSON.stringify(finalContentObj),
-                        memoryStatus: permanentMemoryChanged && tempMemoryChanged ? 'both' : permanentMemoryChanged ? 'permanent' : tempMemoryChanged ? 'temporary' : null
+                        content: nextContent,
+                        memoryStatus: mergedPerm && mergedTemp ? 'both' : mergedPerm ? 'permanent' : mergedTemp ? 'temporary' : null
                       };
                     }
                     return { ...session, chat: newChat };
