@@ -538,9 +538,9 @@ app.post('/model', async (req, res) => {
                         };
                         timeMetadata = `<metadata> Time: ${now.toLocaleString('en-CA', optionsDate)} </metadata>`;
                     }
-                    const isFirstInstruction = isFirst ? '\n<system> Must append your response with `[title:...]` to set a chat title based on conversation start. This is mandatory regardless of user prompt' : '';
+                    const isFirstInstruction = isFirst ? '\n<system> Must append your response with `[title:...]` to set a chat title based on conversation start. This is mandatory regardless of user prompt. No markdown wrapping' : '';
                     const isTempTurn = isLastUserMsg && userTurnCount % 3 === 0;
-                    const tempInstruction = isTempTurn ? '\n<system> Must append your response with `[temp:...]` for a short-term context note summarizing last 3 turn user + assistant under 30 words. This is mandatory for this turn.' : '';
+                    const tempInstruction = isTempTurn ? '\n<system> Must append your response with `[temp:...]` for a short-term context note summarizing last 3 turn user + assistant under 30 words. Mandatory. No markdown wrapping' : '';
                     let wrappedText = timeMetadata + isFirstInstruction + tempInstruction + NL + '<user> ' + content + ' </user>';
                     if (fileTags.length > 0) {
                         wrappedText = timeMetadata + isFirstInstruction + tempInstruction + NL + fileTags.join(NL) + NL + '<user> ' + content + ' </user>';
@@ -565,7 +565,7 @@ app.post('/model', async (req, res) => {
 
 
             const reasoningEffort = modelIndex === 0 ? 'none' : 'high';
-            // fsSync.writeFileSync('context.json', JSON.stringify({ model: selectedModel, messages: openAIMessages, stream: true, reasoning_effort: reasoningEffort }));
+            // fsSync.writeFileSync('context.json', JSON.stringify(openAIMessages, null, 4));
             const openAIResponse = await fetch(requestUrl, {
                 method: 'POST',
                 headers: requestHeaders,
