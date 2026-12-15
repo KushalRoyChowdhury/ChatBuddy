@@ -492,20 +492,6 @@ const Modals = React.memo(({
                                             placeholder='e.g. gemma-4-31b-it'
                                         />
                                     </div>
-                                    <div>
-                                        <label className='block text-xs font-medium text-gray-600 dark:text-gray-300 mb-1'>
-                                            Context Window: {['32k', '128k', '256k', '512k', '1M'][contextWindowIndex]}
-                                        </label>
-                                        <input
-                                            type='range'
-                                            min='0'
-                                            max='4'
-                                            step='1'
-                                            value={contextWindowIndex}
-                                            onChange={(e) => setContextWindowIndex(Number(e.target.value))}
-                                            className='w-full accent-blue-600 cursor-pointer'
-                                        />
-                                    </div>
                             </div>
 
                             <div className='border border-gray-200 dark:border-gray-700 p-3 rounded-xl bg-gray-50/50 dark:bg-black/20'>

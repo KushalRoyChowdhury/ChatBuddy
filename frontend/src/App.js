@@ -75,7 +75,7 @@ export default function App() {
   const [customEndpointUrl, setCustomEndpointUrl] = useState(() => localStorage.getItem('customEndpointUrl') || '');
   const [customBasicModel, setCustomBasicModel] = useState(() => localStorage.getItem('customBasicModel') || '');
 
-  const [contextWindowIndex, setContextWindowIndex] = useState(() => Number(localStorage.getItem('contextWindowIndex')) || 1);
+  const [contextWindowIndex, setContextWindowIndex] = useState(() => 0);
   const [memories, setMemories] = useState(() => {
     try {
       const saved = localStorage.getItem('chatMemories');
@@ -285,7 +285,6 @@ export default function App() {
 
   useEffect(() => { localStorage.setItem('customEndpointUrl', customEndpointUrl); }, [customEndpointUrl]);
   useEffect(() => { localStorage.setItem('customBasicModel', customBasicModel); }, [customBasicModel]);
-  useEffect(() => { localStorage.setItem('contextWindowIndex', contextWindowIndex); }, [contextWindowIndex]);
   useEffect(() => { localStorage.setItem('chatMemories', compress(JSON.stringify(memories), 6)); }, [memories]);
   useEffect(() => { localStorage.setItem('userNickname', userNickname); }, [userNickname]);
 
@@ -938,24 +937,10 @@ export default function App() {
         isFirst: isFirstMessage,
         endpointUrl: customEndpointUrl || "",
         model: (customBasicModel || model) || "",
-        contextWindow: [32000, 128000, 256000, 512000, 1024000][contextWindowIndex] || 128000,
+        contextWindow: 30000,
         currentTitle: chatSessions.find(s => s.chatID === currentChatId)?.title || 'New Chat',
         zoneInfo: Intl.DateTimeFormat().resolvedOptions().timeZone
       };
-
-      if (apiKey.trim().length !== 0 && apiKey.trim().length < 39) {
-        const errorJsonString = `{"action":"none", "target":"", "response":"API key not valid."}`;
-        const assistantMessage = { role: 'assistant', content: errorJsonString, model: model, id: crypto.randomUUID() };
-        setChatSessions(prevSessions =>
-          prevSessions.map(session =>
-            session.chatID === currentChatId
-              ? { ...session, chat: [...session.chat, assistantMessage] }
-              : session
-          )
-        );
-        return;
-      }
-
 
       const response = await fetch(`${BACKEND_URL}/model`, {
         method: "POST",
