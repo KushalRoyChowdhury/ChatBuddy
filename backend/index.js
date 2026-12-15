@@ -436,7 +436,7 @@ app.post('/upload', async (req, res) => {
 
 // --- Main API Endpoint ---
 app.post('/model', async (req, res) => {
-    let { history, memory, sys, modelIndex, images, apiKey, isFirst, zoneInfo, endpointUrl, model, contextWindow } = req.body;
+    let { history, memory, temp, sys, modelIndex, images, apiKey, isFirst, zoneInfo, endpointUrl, model, contextWindow } = req.body;
     // Check for [new title] keyword in the last user message
     if (history && history.length > 0) {
         const lastMsg = history[history.length - 1];
@@ -480,6 +480,7 @@ app.post('/model', async (req, res) => {
 
             let finalSystemPrompt = '<system>' + NL + INTERNAL_SYSTEM_PROMPT;
             if (memory && memory.length > 0) finalSystemPrompt += NL + NL + '-- Memories --' + NL + '- ' + memory.join(NL + '- ');
+            if (temp && temp.length > 0) finalSystemPrompt += `\n\n-- Recent Chats (Low Priority) --\n- ${temp.join('\n- ')}`;
             if (sys.trim().length > 1) finalSystemPrompt += NL + NL + sys.trim();
 
             finalSystemPrompt += NL + '</system>';

@@ -934,9 +934,6 @@ export default function App() {
         apiKey: apiKey || "",
         email: localStorage.getItem('userEmail') || "",
         modelIndex: modelIndex,
-
-
-
         images: currentChatImageUris,
         isFirst: isFirstMessage,
         endpointUrl: customEndpointUrl || "",
