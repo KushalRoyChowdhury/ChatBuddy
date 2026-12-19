@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import CollapsibleThought from './CollapsibleThought';
 import ChatBubbleMessage from './ChatBubbleMessage';
 import AiImage from './AiImage';
+import { parseReplyContent } from '../replyContext';
 
 const ChatMessage = React.memo(({ msg, thought, messageImageMap, getTextToRender, setShowMemories, loading, modelUsed, loadingFinished, lastBubble, regenerateResponse, editingMsg, startEditMessage }) => {
 
@@ -71,6 +72,25 @@ const ChatMessage = React.memo(({ msg, thought, messageImageMap, getTextToRender
           const content = getTextToRender(msg);
           if (content.startsWith('image/')) {
             return <AiImage content={content} />;
+          }
+          if (msg.role === 'user') {
+            const parsed = parseReplyContent(content);
+            if (parsed) {
+              return (
+                <>
+                  <div className="mb-2 pl-3 border-l-2 border-current opacity-80 rounded-sm">
+                    <div className="text-[11px] uppercase tracking-wide opacity-70 mb-0.5 flex items-center gap-1">
+                      <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.8} stroke="currentColor" className="size-3.5">
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M9 15 3 9m0 0 6-6M3 9h12a6 6 0 0 1 0 12h-3" />
+                      </svg>
+                      Replying to
+                    </div>
+                    <div className="text-sm whitespace-pre-wrap max-h-32 overflow-y-auto">{parsed.quoted}</div>
+                  </div>
+                  <ChatBubbleMessage content={parsed.prompt} />
+                </>
+              );
+            }
           }
           return (
             <ChatBubbleMessage content={content} />

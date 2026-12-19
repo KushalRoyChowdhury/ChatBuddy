@@ -8,6 +8,7 @@ import Modals from './components/Modals';
 import Sidebar from './components/Sidebar';
 import useMediaQuery from './hooks/useMediaQuery';
 import Login from './components/Login';
+import { buildReplyContent, parseReplyContent } from './replyContext';
 
 const compress = (string, level) => {
   const compressed = pako.gzip(string, { level });
@@ -91,7 +92,8 @@ export default function App() {
     }
   });
   const [loading, setLoading] = useState(false);
-    const [editingMsg, setEditingMsg] = useState(null); // user message being edited
+  const [editingMsg, setEditingMsg] = useState(null); // user message being edited
+  const [replyContext, setReplyContext] = useState(null); // { text } quoted selection
   const [showRespondingIndicator, setShowRespondingIndicator] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [isViewingBottom, setIsViewingBottom] = useState(false);
@@ -300,6 +302,10 @@ export default function App() {
       setMessages([]);
     }
   }, [activeChatId, chatSessions]);
+
+  useEffect(() => {
+    setReplyContext(null);
+  }, [activeChatId]);
 
   useEffect(() => {
     if (chatSessions.length === 0) {
@@ -752,6 +758,11 @@ export default function App() {
     const _messages = overrides?.messages ?? messages;
     if ((!_input.trim()) || loading) return;
 
+    // If the user quoted earlier text, fold it into the stored/sent prompt.
+    const _content = (!overrides?.input && replyContext?.text)
+      ? buildReplyContent(replyContext.text, _input)
+      : _input;
+
     // editing mode: nuke the edited user msg (+ everything after, incl assistant reply) and re-send normally
     let _hist = _messages;
     if (editingMsg) {
@@ -776,9 +787,9 @@ export default function App() {
     let messageID = Date.now();
     const userMessage = {
       role: 'user',
-    content: _input,
-    model: model,
-    id: messageID
+      content: _content,
+      model: model,
+      id: messageID
     };
 
     if (fileImgs.length > 0) {
@@ -865,6 +876,7 @@ export default function App() {
     });
 
     setInput('');
+    setReplyContext(null);
     setFileImgs([]);
     setFileDocs([]);
     setLoading(true);
@@ -1306,20 +1318,28 @@ export default function App() {
     ));
     setMessages(truncated);
     setInput(precedingUser.content);
-  setModel(precedingUser.model || model);
-  // pass overrides directly — no stale-closure race, no waiting for React commit
-  sendMessage({ input: precedingUser.content, messages: truncated });
+    setModel(precedingUser.model || model);
+    // pass overrides directly — no stale-closure race, no waiting for React commit
+    sendMessage({ input: precedingUser.content, messages: truncated });
   };
 
   // edit message: fill input with the user's prompt and wait for send/ESC-cancel
   const startEditMessage = (msg) => {
     if (loading) return;
     setEditingMsg(msg);
-    setInput(msg.content);
+    const parsed = parseReplyContent(msg.content);
+    if (parsed) {
+      setReplyContext({ text: parsed.quoted });
+      setInput(parsed.prompt);
+    } else {
+      setReplyContext(null);
+      setInput(msg.content);
+    }
   };
 
   const cancelEdit = () => {
     setEditingMsg(null);
+    setReplyContext(null);
     setInput('');
   };
 
@@ -1327,6 +1347,11 @@ export default function App() {
     if (e.key === 'Escape' && editingMsg) {
       e.preventDefault();
       cancelEdit();
+      return;
+    }
+    if (e.key === 'Escape' && replyContext) {
+      e.preventDefault();
+      setReplyContext(null);
       return;
     }
     if (e.key === 'Enter') {
@@ -1722,6 +1747,8 @@ export default function App() {
           fileImgs={fileImgs}
           fileDocs={fileDocs}
           lastBubble={lastBubble}
+          replyContext={replyContext}
+          setReplyContext={setReplyContext}
         />
 
         <MessageInput
@@ -1736,6 +1763,8 @@ export default function App() {
           handleModelToggle={handleModelToggle}
           editingMsg={editingMsg}
           cancelEdit={cancelEdit}
+          replyContext={replyContext}
+          setReplyContext={setReplyContext}
 
           isDragging={isDragging}
           handleDragOver={handleDragOver}

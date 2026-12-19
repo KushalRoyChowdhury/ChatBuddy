@@ -14,6 +14,8 @@ const MessageInput = React.memo(({
   model,
   editingMsg,
   cancelEdit,
+  replyContext,
+  setReplyContext,
   isDragging,
   handleDragOver,
   handleDragLeave,
@@ -76,6 +78,30 @@ const MessageInput = React.memo(({
         onDrop={handleDrop}
         className={`max-w-4xl relative transition-all ${glassMode ? 'md:backdrop-blur-xl md:bg-white/60 md:dark:bg-[rgb(50,50,50)]/60 border-white/20 dark:border-white/10' : 'backdrop-blur-none md:bg-white md:dark:bg-[rgb(50,50,50)] border-gray-200 dark:border-gray-700'} w-full mx-auto md:border rounded-3xl md:shadow-xl ${isDragging ? 'border-2 border-blue-500 bg-blue-50 dark:bg-blue-900/20' : ''}`}
       >
+
+        {replyContext && replyContext.text && (
+          <div className="p-2 pb-1">
+            <div className="flex items-start gap-2 bg-gray-100 dark:bg-[rgb(60,60,60)] border border-gray-200 dark:border-gray-600 rounded-2xl px-3 py-2 shadow-sm">
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.8} stroke="currentColor" className="size-4 mt-0.5 shrink-0 text-gray-500 dark:text-gray-300">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M9 15 3 9m0 0 6-6M3 9h12a6 6 0 0 1 0 12h-3" />
+              </svg>
+              <div className="min-w-0 flex-1">
+                <div className="text-[11px] uppercase tracking-wide text-gray-500 dark:text-gray-400">Replying to</div>
+                <div className="text-sm text-gray-700 dark:text-gray-200 truncate">{replyContext.text.replace(/\s+/g, ' ').trim()}</div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReplyContext(null)}
+                aria-label="Cancel reply"
+                className="shrink-0 text-gray-400 hover:text-red-500 dark:text-gray-500 dark:hover:text-red-400 transition-all active:scale-90"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.8} stroke="currentColor" className="size-4">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
+                </svg>
+              </button>
+            </div>
+          </div>
+        )}
 
         {fileImgs.length > 0 && (
           <div className="p-2 border-b-0 border-gray-200/95 dark:border-gray-700/95 flex gap-2 overflow-x-auto">
