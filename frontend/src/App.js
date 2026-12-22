@@ -27,6 +27,22 @@ const decompress = (base64String) => {
   return pako.ungzip(bytes, { to: 'string' });
 };
 
+// Computes a hash of a string so we can detect whether the sync payload changed.
+const computeHash = async (string) => {
+  if (window.crypto && window.crypto.subtle) {
+    const encoded = new TextEncoder().encode(string);
+    const digest = await window.crypto.subtle.digest('SHA-256', encoded);
+    return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
+  }
+  // Fallback: FNV-1a 32-bit (for non-secure contexts where subtle isn't available)
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < string.length; i++) {
+    hash ^= string.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16);
+};
+
 
 
 // --- Application Constants ---
@@ -235,6 +251,7 @@ export default function App() {
   const fileImgInputRef = useRef(null);
   const appDataFileInputRef = useRef(null);
   const previousActiveChatIdRef = useRef();
+  const lastSyncedHashRef = useRef(null);
 
   // --- Data Sync ---
   const saveDataToDrive = useCallback(async () => {
@@ -256,12 +273,17 @@ export default function App() {
     };
 
     try {
-      let data = JSON.stringify(appData);
-      data = pako.gzip(data, { level: 9 });
+      const jsonString = JSON.stringify(appData);
+      const hash = await computeHash(jsonString);
+
+      // Payload is identical to the last synced one: skip the drive write.
+      if (lastSyncedHashRef.current === hash) return;
+
+      const data = pako.gzip(jsonString, { level: 9 });
 
       sessionStorage.setItem('needRead', 'true');
 
-      await fetch(`${BACKEND_URL}/api/drive/write`,
+      const response = await fetch(`${BACKEND_URL}/api/drive/write`,
         {
           method: 'POST',
           headers: {
@@ -272,6 +294,11 @@ export default function App() {
           credentials: 'include'
         }
       );
+
+      // Only cache the hash after a successful write so failures retry next cycle.
+      if (response.ok) {
+        lastSyncedHashRef.current = hash;
+      }
     } catch (error) {
       console.error('Error saving data to Google Drive:', error);
     }
