@@ -69,6 +69,17 @@ async function requireAuth(req, res, next) {
         const ctx = cache.get(key, refreshToken);
         ctx.auth = auth;
         ctx.drive = () => makeDrive(ctx);
+
+        // one-shot legacy blob migration on first authenticated request
+        if (!ctx.migrationChecked) {
+                ctx.migrationChecked = true;
+                try {
+                        await require('./migrate').run(ctx);
+                } catch (e) {
+                        console.error('migration failed:', e.message);
+                }
+        }
+
         req.ctx = ctx;
         return next();
     } catch (error) {
