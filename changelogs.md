@@ -5,6 +5,29 @@ All notable changes to this project will be documented in this file.
 *The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html)*.
 
+## [4.0.0] - 2026-12-23
+**STORAGE REWORK — CHATS NOW LIVE IN YOUR GOOGLE DRIVE**
+
+### Changed
+- **Every chat is now saved as its own file** in your Google Drive app data — no more syncing one giant bundle. Chats load on demand, so startup is faster and one chat can't affect another.
+- **Nothing is stored in the browser anymore** (no localStorage). Your chats, memories, settings, and files come from your Drive on every device.
+- **Files are kept in your Drive chat library** — no more automatic deletion of attachments after 24 hours. Files stay until you delete the chat.
+- **Memory management**: the AI handles remembering; you can view, delete, and export memories from the modal.
+- **Simpler Retry**: the response footer is now just a Retry button (plus the memory badge when something is remembered).
+- **Neutral grey user bubbles** — reasoning, chat, and image prompts now share one clean look.
+- **Secure sessions**: login now uses HttpOnly cookies.
+- Chat import/export stays; full app-data import/export was retired (chats are individual files now).
+
+### Added
+- **Deep links**: shareable chat URLs (`/c/<chatId>`).
+- **Automatic migration**: your existing chats, memories, settings, and attached images are converted to the new layout on first login. The old backup file is kept safely in your app data.
+
+### Fixed
+- Retry/footer appearing only after a reload.
+- Full chat flicker when starting a new chat.
+- Assistant message flicker when a response completed.
+- Memory badge now updates immediately after each response.
+
 ## [3.2.0] - 2026-12-20
 
 ### Added

@@ -28,6 +28,7 @@ The `frontend/` directory contains the complete React-based user interface.
     -   `assets/`: Contains static assets like images.
     -   `components/`: Includes all the reusable React components that make up the UI, such as chat bubbles, message inputs, and modals.
     -   `hooks/`: Contains custom React hooks used for managing side effects and shared logic.
+    -   `api.js`: The API layer — every backend call (chats, files, memory, settings, auth) goes through here with cookie credentials.
     -   `App.js`: The main component of the React application.
     -   `index.css`: The main stylesheet for the application.
     -   `index.js`: The entry point for the React application.
@@ -61,6 +62,17 @@ The `backend/` directory contains the Node.js and Express server that powers the
     -   `ADVANCE_THINK_Web_SYS_INS.js`: System instructions for the advanced model with thinking and web access.
     -   `BASIC_MODEL_SYS_INS.js`: System instructions for the basic model.
     -   `README.md`: A README file for the ModelInstructions folder.
+-   `lib/`: Core backend modules.
+    -   `config.js`: Environment variables, Drive mode/scopes, cache TTLs, and limits.
+    -   `auth.js`: Google OAuth, HttpOnly cookie sessions, access-token refresh, `/auth/*` routes.
+    -   `cache.js`: Per-user in-memory cache keyed by refresh token (chats, files with byte cap, history, memories), idle cleanup, per-key locking.
+    -   `drive.js`: Google Drive primitives — folder resolution, JSON/binary read/write/list/delete.
+    -   `stores.js`: Domain stores for `user.json`, `history.json`, memories, `chats/<chatId>.json`, and `library/<chatId>/chat-files.json`.
+    -   `model.js`: Prompt builder and end-of-response tag parser (`[bio:]`, `[title:]`, `[temp:]`).
+    -   `migrate.js`: One-shot migration from the legacy compressed app-data blob.
+-   `routes/`: Express routers.
+    -   `storage.js`: `/loadUser`, `/saveUser`, `/loadChats`, `/loadChat`, `/loadChatFiles`, `/file`, `/upload`, `/rename`, `/deleteChat`, `/loadMemory`, `/deleteMem`, `/importChat`.
+    -   `message.js`: `/message` streaming pipeline — edit/regenerate handling, file attachment injection, response persistence.
 -   `.env.dev`: Environment variables for the development environment.
--   `index.js`: The main entry point for the server, responsible for handling API requests and communicating with the Google AI SDK.
+-   `index.js`: Server bootstrap — middleware, static frontend, and route mounting.
 -   `package.json`: Defines the project's dependencies and scripts.

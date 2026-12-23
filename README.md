@@ -1,7 +1,7 @@
 # 💬 ChatBuddy - Your Intelligent Conversational AI
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Version](https://img.shields.io/badge/version-3.0-blue)](changelogs.md)
+[![Version](https://img.shields.io/badge/version-4.0-blue)](changelogs.md)
 
 Welcome to ChatBuddy, a feature-rich web application that brings advanced AI models to your browser — connect **any OpenAI-compatible provider** via a custom endpoint URL and API key.
 
@@ -20,12 +20,15 @@ Welcome to ChatBuddy, a feature-rich web application that brings advanced AI mod
 -   **💭 Advanced Reasoning Mode**: A special mode for the Advanced model to tackle complex problems step-by-step.
 -   **🤔 Model Thinking Transparency**: See the AI's reasoning process.
 -   **🔎 Google Search & URL Context**: The advanced model can access web for up-to-date information.
--   **📝 Persistent State**: Your session is saved in `localStorage` and can be synced with Google Drive.
--   **🔄 Cross-Device Sync**: Sync your chat history and memories across multiple devices via Google Drive.
+-   **📝 Persistent State**: Nothing is stored in the browser — chats, files, memories, and settings live in your Google Drive app data.
+-   **🔄 Cross-Device Sync**: Each chat is its own file in Google Drive, loaded on demand. Switch devices and pick up exactly where you left off.
+-   **🔗 Deep Links**: Shareable chat URLs (`/c/<chatId>`) open the chat directly.
+-   **🗂️ File Library**: Uploaded images and documents stay in your Drive chat library until you delete the chat.
+-   **✈️ Automatic Migration**: Existing chats, memories, settings, and images are carried over on first login.
 -   **🧠 Advanced Memory System**: A diff-based memory protocol — the AI remembers, forgets, and updates facts about you automatically and reliably.
 -   **🔧 Full Configurability**: Custom instructions, endpoint URL, API key, model names, and a **customizable context window** in Settings.
 -   **💻 Rich Markdown & Code Rendering**: Full GFM Markdown and LaTeX support.
--   **🛠️ Utility Features**: Export/import chats, memories, and full app data.
+-   **🛠️ Utility Features**: Export/import chats and export memories.
 -   **📱 Responsive Design**: A clean, modern, and fully responsive UI.
 -   **🌗 Auto Dark Mode**: The UI automatically adapts to your system's theme.
 -   **🚄 Performance Friendly**: Enjoy a smooth and snappy UI with memoized components; for an even smoother experience, especially on lower-end devices, you can toggle off **Advanced Rendering** in the **Settings** menu.
@@ -52,9 +55,10 @@ Welcome to ChatBuddy, a feature-rich web application that brings advanced AI mod
     -   `react-syntax-highlighter` for code highlighting.
 -   **Backend**:
     -   Node.js with Express
-    -   `googleapis` for Google Drive sync.
+    -   `googleapis` for per-chat Google Drive storage.
     -   `express-fileupload` for file uploads.
-    -   `pako` for data compression.
+    -   `cookie-parser` with HttpOnly cookie sessions.
+    -   `pako` for reading legacy compressed app data during migration.
 -   **Build Tools & Utilities**:
     -   `react-scripts`
     -   `nodemon`
@@ -135,7 +139,7 @@ The **main model** manages memory inline via a **diff-based protocol** — it ap
 -   `forget` — remove a fact.
 -   `update` — replace an old fact with a new one.
 
-You can view and manage permanent memories from the `Saved Memories` modal.
+The AI adds and updates memories on its own — you can view, delete, and export them from the `Saved Memories` modal.
 
 ---
 
@@ -179,4 +183,4 @@ This project is licensed under the MIT License. See the [LICENSE](LICENSE) file 
 
 ---
 
-*v3.0.0 - By [KushalRoyChowdhury](https://github.com/KushalRoyChowdhury)*
+*v4.0.0 - By [KushalRoyChowdhury](https://github.com/KushalRoyChowdhury)*
