@@ -1,58 +1,12 @@
 import React, { useState } from 'react';
 import logo from '../assets/icon-512x512.png';
-import { motion, AnimatePresence } from 'framer-motion';
-
-const PrivacyModal = ({ onClose }) => (
-  <motion.div
-    initial={{ opacity: 0 }}
-    animate={{ opacity: 1 }}
-    exit={{ opacity: 0 }}
-    className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40"
-    onClick={onClose}
-  >
-    <motion.div
-      initial={{ opacity: 0, scale: 0.95, y: 20 }}
-      animate={{ opacity: 1, scale: 1, y: 0 }}
-      exit={{ opacity: 0, scale: 0.95, y: 20 }}
-      onClick={(e) => e.stopPropagation()}
-      className="bg-white/90 dark:bg-gray-900/70 backdrop-blur-xl rounded-2xl p-6 max-w-lg w-full shadow-2xl border border-white/20 dark:border-white/10 relative overflow-hidden"
-    >
-      <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-purple-500 to-blue-500" />
-      <h2 className="text-2xl font-bold mb-4 text-gray-900 dark:text-white">Privacy Policy</h2>
-      <div className="prose prose-sm dark:prose-invert text-gray-600 dark:text-gray-300 leading-relaxed">
-        <div className="p-4 bg-gray-50 dark:bg-gray-800/50 rounded-xl border border-gray-100 dark:border-gray-800 mb-4">
-          <p className="mb-2">
-            <span className="font-semibold text-gray-900 dark:text-white">Data Privacy:</span> Your chats, memories, and API keys are <span className="font-bold text-red-500">not</span> logged or stored on the server.
-          </p>
-          <p className="mb-0">
-            Google login credentials are stored locally in secure httpOnly cookies.
-          </p>
-        </div>
-        <p className="mb-4 text-xs text-gray-500">
-          *Uploaded files are stored for 24 hours.
-        </p>
-      </div>
-      <button
-        onClick={onClose}
-        className="mt-6 w-full py-2.5 bg-gray-900 dark:bg-white text-white dark:text-black hover:opacity-90 rounded-xl font-medium transition-all active:scale-[0.98]"
-      >
-        Understood
-      </button>
-    </motion.div>
-  </motion.div>
-);
+import { motion } from 'framer-motion';
 
 export default function Login({ handleLogin }) {
   const [isImageLoaded, setIsImageLoaded] = useState(false);
-  const [showPrivacy, setShowPrivacy] = useState(false);
-  const isProd = window.location.hostname === 'chatbuddy2026.onrender.com';
 
   return (
     <div className="min-h-screen w-full flex bg-gray-50 dark:bg-black overflow-hidden relative font-sans select-none selection:bg-purple-500/30">
-
-      <AnimatePresence>
-        {showPrivacy && <PrivacyModal onClose={() => setShowPrivacy(false)} />}
-      </AnimatePresence>
 
       {/* Background Gradient/Shape - Visible on both, acts as main background */}
       <div className="absolute inset-0 z-0 overflow-hidden">
@@ -159,19 +113,7 @@ export default function Login({ handleLogin }) {
               </svg>
               <span className="text-lg tracking-wide">Sign in with Google</span>
             </motion.button>
-
-            {isProd && (
-              <div className="mt-8 text-xs text-gray-500 dark:text-gray-500">
-                By continuing, you agree to our{' '}
-                <button
-                  onClick={() => setShowPrivacy(true)}
-                  className="underline hover:text-gray-800 dark:hover:text-gray-300 transition-colors"
-                >
-                  Privacy Policy
-                </button>.
-              </div>
-            )}
-          </div>
+            </div>
         </motion.div>
       </div>
     </div>

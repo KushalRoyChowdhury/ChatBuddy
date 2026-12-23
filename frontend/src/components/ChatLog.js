@@ -71,6 +71,43 @@ const ChatLog = React.memo(({
 
   const isBottomAtView = useInView(chatEndRefTrigger);
 
+  // --- Sticky auto-scroll while the model responds ---
+  // pinnedRef stays true while the user is at the bottom of the chat.
+  // Scrolling up detaches it; returning to the bottom (or hitting the arrow button) re-attaches it.
+  const pinnedRef = useRef(true);
+  const autoScrollRef = useRef(false);
+
+  const distanceFromBottom = () => {
+    const el = chatEndRefTrigger.current;
+    if (!el) return 0;
+    return el.getBoundingClientRect().top - window.innerHeight;
+  };
+
+  const pinToBottom = (smooth = false) => {
+    const el = chatEndRefTrigger.current;
+    if (!el) return;
+    autoScrollRef.current = true;
+    el.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'end' });
+    setTimeout(() => { autoScrollRef.current = false; }, smooth ? 400 : 60);
+  };
+
+  useEffect(() => {
+    const onScroll = () => {
+      if (autoScrollRef.current) return;
+      pinnedRef.current = distanceFromBottom() < 40;
+    };
+    window.addEventListener('scroll', onScroll, true);
+    return () => window.removeEventListener('scroll', onScroll, true);
+  }, []);
+
+  // follow the stream while pinned; stop the moment the user scrolls up
+  // note: `loading` is the pre-first-token indicator, `loadingFinished` is the in-flight request flag
+  useEffect(() => {
+    if (!loading && !loadingFinished) return;
+    if (!pinnedRef.current) return;
+    pinToBottom(false);
+  }, [messages, thinkingProcesses, loading, loadingFinished]);
+
   useEffect(() => {
     window.scrollTo(0, 0);
     const timer = setTimeout(() => {
@@ -81,10 +118,12 @@ const ChatLog = React.memo(({
     };
   }, [activeChatId]);
 
+  // a brand-new request (send / regenerate) re-pins: user just acted, follow the answer
   useEffect(() => {
+    if (loadingFinished) pinnedRef.current = true;
     if (loading || loadingFinished) {
       const timer = setTimeout(() => {
-        chatEndRefTrigger.current.scrollIntoView({ behavior: 'smooth' });
+        if (pinnedRef.current) pinToBottom(true);
       }, 100);
       return () => {
         clearTimeout(timer);
@@ -116,7 +155,7 @@ const ChatLog = React.memo(({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             type='button'
-            onClick={() => { setTapBottom(true) }}
+            onClick={() => { pinnedRef.current = true; pinToBottom(true); setTapBottom(true); }}
             className={`fixed z-10 bg-white/90 dark:bg-[rgb(50,50,50)]/90 backdrop-blur-xl border border-white/20 dark:border-white/10 shadow-lg flex justify-center items-center rounded-full p-3 active:scale-95 transition-all hover:bg-gray-100 dark:hover:bg-white/10 ${(fileImgs.length > 0 || fileDocs.length > 0 || !!replyContext) ? 'bottom-[14.5rem] md:bottom-[15.2rem]' : 'bottom-32 md:bottom-[8.5rem]'}`}>
             <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="size-6">
               <path strokeLinecap="round" strokeLinejoin="round" d="m9 12.75 3 3m0 0 3-3m-3 3v-7.5M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />

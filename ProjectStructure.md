@@ -32,6 +32,7 @@ The `frontend/` directory contains the complete React-based user interface.
     -   `App.js`: The main component of the React application.
     -   `index.css`: The main stylesheet for the application.
     -   `index.js`: The entry point for the React application.
+    -   `replyContext.js`: Helpers for attaching quoted/replied-to message context when sending a prompt.
 -   `.env.dev`: Environment variables for the development environment.
 -   `package.json`: Defines the project's dependencies and scripts.
 -   `package-lock.json`: Records the exact version of each dependency.
@@ -41,38 +42,29 @@ The `frontend/` directory contains the complete React-based user interface.
 
 The `backend/` directory contains the Node.js and Express server that powers the application's backend.
 
--   `ModelInstructions/`: This folder contains the system instructions and context data for the different AI models, shaping their behavior and responses.
-    -   `ChatBuddy_CoreInstructions/`: Core instructions for the ChatBuddy AI.
-        -   `chatBuddy.js`: Core instructions for the ChatBuddy AI.
-        -   `memoryInstructions.js`: Instructions for the AI's memory.
-        -   `modelBehaviour.js`: Instructions for the AI's behavior.
-        -   `responseProtocol.js`: Instructions for the AI's response protocol (Used for `helper` model).
-        -   `responseProtocolFirst.js`: Instructions for the AI's first response (Used for `helper` model).
-    -   `InstructionAbstraction/`: Abstractions for core instructions.
-        -   `CoreInstructionMemory.js`: Abstractions for core instruction memory (Used for `helper` model).
-        -   `CoreInstructions.js`: Abstractions for core instructions.
-    -   `Model_Context_Data/`: Context data for the different AI models.
-        -   `ADVANCE_NoWeb.js`: Context data for the advanced model without web access.
-        -   `ADVANCE_THINKING.js`: Context data for the advanced model with thinking.
-        -   `ADVANCE_Web.js`: Context data for the advanced model with web access.
-        -   `BASIC.js`: Context data for the basic model.
-    -   `ADVANCE_MODEL_NoWeb_SYS_INS.js`: System instructions for the advanced model without web access.
-    -   `ADVANCE_MODEL_Web_SYS_INS.js`: System instructions for the advanced model with web access.
-    -   `ADVANCE_THINK_NoWeb_SYS_INS.js`: System instructions for the advanced model with thinking and no web access.
-    -   `ADVANCE_THINK_Web_SYS_INS.js`: System instructions for the advanced model with thinking and web access.
-    -   `BASIC_MODEL_SYS_INS.js`: System instructions for the basic model.
-    -   `README.md`: A README file for the ModelInstructions folder.
+-   `ModelInstructions/`: System instructions that shape the AI's behavior and responses.
+    -   `ChatBuddy_CoreInstructions/`: Core instruction modules.
+        -   `chatBuddy.js`: Core identity/persona of ChatBuddy.
+        -   `memoryInstructions.js`: Memory protocol (`[bio: ...]` add/delete/update rules).
+        -   `modelBehaviour.js`: Chat rules and formatting guidelines.
+        -   `responseProtocol.js`: Response protocol (used for the `helper` model).
+        -   `responseProtocolFirst.js`: First-response protocol (used for the `helper` model).
+    -   `InstructionAbstraction/`: Assemblers that compose the instruction modules.
+        -   `CoreInstructions.js`: Assembles chatBuddy + modelBehaviour + memoryInstructions into the core system prompt.
+        -   `CoreInstructionMemory.js`: Memory-management prompt used for the `helper` model.
+    -   `README.md`: Warning note about modifying this folder.
 -   `lib/`: Core backend modules.
-    -   `config.js`: Environment variables, Drive mode/scopes, cache TTLs, and limits.
+    -   `config.js`: Environment variables, Drive mode/scopes, cache TTLs, limits, and web-search settings/prompt.
     -   `auth.js`: Google OAuth, HttpOnly cookie sessions, access-token refresh, `/auth/*` routes.
     -   `cache.js`: Per-user in-memory cache keyed by refresh token (chats, files with byte cap, history, memories), idle cleanup, per-key locking.
     -   `drive.js`: Google Drive primitives — folder resolution, JSON/binary read/write/list/delete.
-    -   `stores.js`: Domain stores for `user.json`, `history.json`, memories, `chats/<chatId>.json`, and `library/<chatId>/chat-files.json`.
-    -   `model.js`: Prompt builder and end-of-response tag parser (`[bio:]`, `[title:]`, `[temp:]`).
+    -   `stores.js`: Domain stores for `user.json` (incl. web search toggle + TinyFish key), `history.json`, memories, `chats/<chatId>.json`, and `library/<chatId>/chat-files.json`.
+    -   `model.js`: Prompt builder, tool-tag parser (`[search:]`, `[scrape:]`), visibility filter, and end-of-response tag parser (`[bio:]`, `[title:]`, `[temp:]`).
+    -   `search.js`: TinyFish integration — `[search: query]` (TinySearch) and `[scrape: url]` (TinyFetch) tools.
     -   `migrate.js`: One-shot migration from the legacy compressed app-data blob.
 -   `routes/`: Express routers.
     -   `storage.js`: `/loadUser`, `/saveUser`, `/loadChats`, `/loadChat`, `/loadChatFiles`, `/file`, `/upload`, `/rename`, `/deleteChat`, `/loadMemory`, `/deleteMem`, `/importChat`.
-    -   `message.js`: `/message` streaming pipeline — edit/regenerate handling, file attachment injection, response persistence.
+    -   `message.js`: `/message` streaming pipeline — edit/regenerate handling, file attachment injection, web tool loop (up to 9 search/scrape rounds), response persistence.
 -   `.env.dev`: Environment variables for the development environment.
 -   `index.js`: Server bootstrap — middleware, static frontend, and route mounting.
 -   `package.json`: Defines the project's dependencies and scripts.

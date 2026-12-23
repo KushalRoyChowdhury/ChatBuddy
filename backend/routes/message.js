@@ -5,6 +5,7 @@ const drive = require('../lib/drive');
 const stores = require('../lib/stores');
 const cache = require('../lib/cache');
 const model = require('../lib/model');
+const search = require('../lib/search');
 const { requireAuth, fetchProfile } = require('../lib/auth');
 
 const router = express.Router();
@@ -51,11 +52,10 @@ async function loadFileMap(ctx, chatId, uploadIds) {
     return fileMap;
 }
 
-function attachFilesToOpenAIMessages(openAIMessages, conversation, fileMap) {
-    // conversation and openAIMessages are parallel after the system message
-    let convIdx = 0;
+function attachFilesToOpenAIMessages(openAIMessages, sourceRefs, fileMap) {
+    // openAIMessages[i] was built from sourceRefs[i]
     for (let i = 1; i < openAIMessages.length; i++) {
-        const convMsg = conversation[convIdx++];
+        const convMsg = sourceRefs[i];
         if (!convMsg || convMsg.role !== 'user') continue;
         const ids = Array.isArray(convMsg.hasFile) ? convMsg.hasFile : null;
         if (!ids || ids.length === 0) continue;
@@ -152,15 +152,21 @@ router.post('/message', requireAuth, async (req, res) => {
             }
             const fileMap = await loadFileMap(ctx, chatId, [...allIds]);
 
-            const openAIMessages = model.buildOpenAIMessages(conversation, {
+            // web tools only when the user toggled web search ON and supplied a TinyFish key
+            const tinyfishKey = String(user.tinyfishKey || '').trim();
+            const webSearchEnabled = user.webSearch === true && tinyfishKey.length > 0;
+
+            const built = model.buildOpenAIMessages(conversation, {
                 user,
                 memories,
                 profileName,
                 chatId,
                 zoneInfo,
                 now: new Date(),
+                webSearch: webSearchEnabled,
             });
-            attachFilesToOpenAIMessages(openAIMessages, conversation.filter(m => m.role === 'user' || m.role === 'assistant'), fileMap);
+            const openAIMessages = built.messages;
+            attachFilesToOpenAIMessages(openAIMessages, built.sourceRefs, fileMap);
 
             const endpointUrl = (user.baseUrl || '').trim();
             const selectedModel = (user.model || modelChoice || '').trim();
@@ -172,63 +178,139 @@ router.post('/message', requireAuth, async (req, res) => {
             if (user.key && user.key.trim()) headers['Authorization'] = 'Bearer ' + user.key.trim();
 
             const reasoningEffort = (modelIndex === 0 ? 'none' : 'high');
-            const upstream = await fetch(requestUrl, {
-                method: 'POST',
-                headers,
-                body: JSON.stringify({ model: selectedModel, messages: openAIMessages, stream: true, reasoning_effort: reasoningEffort }),
-            });
 
-            if (!upstream.ok) {
-                const errText = await upstream.text();
-                throw new Error('Model API error (' + upstream.status + '): ' + errText);
-            }
-
-            // stream upstream SSE -> our SSE
+            // --- web tool loop: [search: ...] / [scrape: ...], up to MAX_ROUNDS per turn ---
+            const S = config.SEARCH;
+            const loopMessages = [];   // persisted rows: think / assistant(tool) / system(result) ...
+            let toolRounds = 0;
             let fullResponse = '';
             let fullThought = '';
-            let pendingTail = '';
-            const MAX_TAIL = 400;
-            let buffer = '';
+            let lastRoundThought = '';
+            let parsed = { visible: '', tags: [], added: [], removed: [], title: '', temp: '' };
 
-            const releaseTail = (text) => {
-                if (!text) return;
-                write({ type: 'token', content: text });
-                fullResponse += text;
+            // hold back the earliest piece that is (or may still become) a tag — never release a held
+            // tag just because a later '[' (e.g. a markdown link) shows up in the stream
+            const holdIndex = (buf) => model.findHoldIndex(buf);
+
+            // one streaming round against the upstream model
+            const streamRound = async (msgs) => {
+                const upstream = await fetch(requestUrl, {
+                    method: 'POST',
+                    headers,
+                    body: JSON.stringify({ model: selectedModel, messages: msgs, stream: true, reasoning_effort: reasoningEffort }),
+                });
+                if (!upstream.ok) {
+                    const errText = await upstream.text();
+                    throw new Error('Model API error (' + upstream.status + '): ' + errText);
+                }
+
+                let roundText = '';
+                let roundThought = '';
+                let tail = '';
+                let buffer = '';
+                let thoughtSepSent = false;
+
+                const release = (text) => {
+                    if (!text) return;
+                    write({ type: 'token', content: text });
+                    roundText += text;
+                };
+                const drain = () => {
+                    const hold = holdIndex(tail);
+                    if (hold > 0) {
+                        release(tail.slice(0, hold));
+                        tail = tail.slice(hold);
+                    }
+                };
+
+                for await (const chunk of upstream.body) {
+                    buffer += Buffer.from(chunk).toString('utf-8');
+                    let nl;
+                    while ((nl = buffer.indexOf(NL)) !== -1) {
+                        const line = buffer.slice(0, nl).trim();
+                        buffer = buffer.slice(nl + 1);
+                        if (!line.startsWith('data:')) continue;
+                        const data = line.slice(5).trim();
+                        if (data === '[DONE]') { nl = -1; break; }
+                        try {
+                            const json = JSON.parse(data);
+                            const delta = json.choices?.[0]?.delta?.content || json.choices?.[0]?.message?.content || '';
+                            const reasoning = json.choices?.[0]?.delta?.reasoning_content || json.choices?.[0]?.delta?.reasoning || '';
+                            if (reasoning) {
+                                // separate this round's thinking from earlier rounds in the live stream
+                                // (the stored think rows stay clean; reload merges them with '\n\n')
+                                if (fullThought && !thoughtSepSent) {
+                                    thoughtSepSent = true;
+                                    write({ type: 'thought', content: '\n\n' });
+                                }
+                                roundThought += reasoning;
+                                write({ type: 'thought', content: reasoning });
+                            }
+                            if (delta) {
+                                tail += delta;
+                                drain();
+                            }
+                        } catch (e) { /* ignore malformed */ }
+                    }
+                }
+                return { roundText, roundThought, tail };
             };
 
-            for await (const chunk of upstream.body) {
-                buffer += Buffer.from(chunk).toString('utf-8');
-                let nl;
-                while ((nl = buffer.indexOf(NL)) !== -1) {
-                    const line = buffer.slice(0, nl).trim();
-                    buffer = buffer.slice(nl + 1);
-                    if (!line.startsWith('data:')) continue;
-                    const data = line.slice(5).trim();
-                    if (data === '[DONE]') { nl = -1; break; }
-                    try {
-                        const json = JSON.parse(data);
-                        const delta = json.choices?.[0]?.delta?.content || json.choices?.[0]?.message?.content || '';
-                        const reasoning = json.choices?.[0]?.delta?.reasoning_content || json.choices?.[0]?.delta?.reasoning || '';
-                        if (reasoning) {
-                            fullThought += reasoning;
-                            write({ type: 'thought', content: reasoning });
-                        }
-                        if (delta) {
-                            pendingTail += delta;
-                            if (pendingTail.length > MAX_TAIL) {
-                                const releaseCount = pendingTail.length - MAX_TAIL;
-                                const released = pendingTail.slice(0, releaseCount);
-                                pendingTail = pendingTail.slice(releaseCount);
-                                releaseTail(released);
-                            }
-                        }
-                    } catch (e) { /* ignore malformed */ }
-                }
-            }
+            for (;;) {
+                const res = await streamRound(openAIMessages);
+                fullThought += res.roundThought;
+                lastRoundThought = res.roundThought;
 
-            // parse trailing tags
-            const parsed = model.parseTags(pendingTail);
-            if (parsed.visible) releaseTail(parsed.visible);
+                const scan = model.parseToolCalls(res.tail);
+                const useTools = webSearchEnabled && scan.calls.length > 0 && toolRounds < S.MAX_ROUNDS;
+
+                if (!useTools) {
+                    // final answer: strip leftover tool tags (search off / round cap), keep the rest
+                    const cleanTail = scan.firstIndex === -1 ? res.tail : res.tail.replace(/\[(search|scrape)[:=][^\]]*\]/g, '');
+                    parsed = model.parseTags(cleanTail);
+                    if (parsed.visible) {
+                        write({ type: 'token', content: parsed.visible });
+                        res.roundText += parsed.visible;
+                    }
+                    fullResponse += res.roundText;
+                    break;
+                }
+
+                // tool round: prose before the tag was already streamed while the tag was held;
+                // the tag + anything after it is binned
+                const roundVisible = model.parseTags(scan.visible).visible;
+                fullResponse += res.roundText;
+
+                if (res.roundThought) {
+                    loopMessages.push({ id: crypto.randomUUID(), role: 'think', content: res.roundThought, model: modelChoice || selectedModel, forMessage: null });
+                }
+
+                const tagText = scan.calls.map(c => '[' + c.name + ': ' + c.raw + ']').join(' ');
+                const toolAssistant = {
+                    id: crypto.randomUUID(),
+                    role: 'assistant',
+                    content: (roundVisible ? roundVisible + NL : '') + tagText,
+                    model: modelChoice || selectedModel,
+                };
+                loopMessages.push(toolAssistant);
+                openAIMessages.push({ role: 'assistant', content: toolAssistant.content });
+
+                const results = [];
+                for (const call of scan.calls) {
+                    try {
+                        results.push(await search.runTool(call.name, call.args, call.raw, tinyfishKey));
+                    } catch (e) {
+                        results.push('<tool_error> ' + String(e.message || 'tool failed') + ' </tool_error>');
+                    }
+                }
+                toolRounds++;
+
+                let block = results.join(NL);
+                if (toolRounds >= S.MAX_ROUNDS) block += NL + S.EXHAUSTED_NOTE;
+
+                loopMessages.push({ id: crypto.randomUUID(), role: 'system', content: block, model: modelChoice || selectedModel });
+                openAIMessages.push({ role: 'user', content: '<user> ' + block + ' </user>' });
+            }
 
             // memory diff applied against a FRESH read so parallel devices don't clobber each other
             let payloads = [];
@@ -242,6 +324,14 @@ router.post('/message', requireAuth, async (req, res) => {
 
             // build assistant message
             const assistantId = crypto.randomUUID();
+
+            // every think row of this turn points at the final answer (frontend groups by it)
+            if (lastRoundThought) {
+                    loopMessages.push({ id: crypto.randomUUID(), role: 'think', content: lastRoundThought, model: modelChoice || selectedModel, forMessage: assistantId });
+            }
+            for (const m of loopMessages) {
+                    if (m.role === 'think' && !m.forMessage) m.forMessage = assistantId;
+            }
             const permChanged = payloads.some(p => ['remember', 'forget', 'update'].includes(p.action));
             const tempChanged = payloads.some(p => p.action === 'temp');
             const memoryStatus = permChanged && tempChanged ? 'both' : permChanged ? 'permanent' : tempChanged ? 'temporary' : null;
@@ -259,7 +349,8 @@ router.post('/message', requireAuth, async (req, res) => {
                 memoryStatus,
             };
 
-            const thinkMessage = fullThought
+            // loop rows already carry the think blocks for this turn
+            const thinkMessage = loopMessages.length === 0 && fullThought
                 ? { id: crypto.randomUUID(), role: 'think', content: fullThought, model: modelChoice || selectedModel, forMessage: assistantId }
                 : null;
 
@@ -272,6 +363,7 @@ router.post('/message', requireAuth, async (req, res) => {
                 userMessage,
                 thinkMessage,
                 assistantMessage,
+                loopMessages,
                 title: nextTitle,
                 titleOverride: parsed.title ? String(parsed.title).slice(0, 120) : null,
             });

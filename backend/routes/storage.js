@@ -3,6 +3,7 @@ const express = require('express');
 const config = require('../lib/config');
 const drive = require('../lib/drive');
 const stores = require('../lib/stores');
+const model = require('../lib/model');
 const cache = require('../lib/cache');
 const { requireAuth } = require('../lib/auth');
 
@@ -56,7 +57,8 @@ router.get('/loadChat', requireAuth, async (req, res) => {
         const chatId = String(req.query.chatId || '');
         if (!chatId) return res.status(400).json({ error: 'chatId required' });
         const chat = await stores.loadChat(req.ctx, chatId);
-        res.json(chat);
+        // tool scaffolding (system results + the tool-call assistant rows) never reaches the UI
+        res.json({ ...chat, messages: model.filterVisibleMessages(chat.messages) });
     } catch (error) {
         console.error('loadChat error:', error);
         res.status(500).json({ error: 'Failed to load chat' });
@@ -220,7 +222,7 @@ router.post('/importChat', requireAuth, async (req, res) => {
                 const cleanTitle = String(title || 'Imported Chat').slice(0, 120);
                 const normalized = messages.map(m => ({
                         id: m.id || crypto.randomUUID(),
-                        role: m.role === 'assistant' ? 'assistant' : m.role === 'think' ? 'think' : 'user',
+                        role: m.role === 'assistant' ? 'assistant' : m.role === 'think' ? 'think' : m.role === 'system' ? 'system' : 'user',
                         content: String(m.content ?? ''),
                         model: m.model || '',
                         ...(m.hasFile ? { hasFile: m.hasFile } : {}),

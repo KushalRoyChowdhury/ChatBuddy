@@ -161,7 +161,9 @@ async function run(ctx) {
             key: blob.apiKey || '',
             baseUrl: blob.customEndpointUrl || '',
             model: blob.customBasicModel || '',
-        });
+            webSearch: false,
+            tinyfishKey: '',
+            });
 
         // history (written last, only once chats are in place)
         await stores.saveHistory(ctx, history);

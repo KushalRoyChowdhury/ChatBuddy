@@ -23,7 +23,7 @@ function recentDateString(d = new Date()) {
 }
 
 // --- user.json ---
-const DEFAULT_USER = { nickname: '', cInstruction: '', key: '', baseUrl: '', model: '' };
+const DEFAULT_USER = { nickname: '', cInstruction: '', key: '', baseUrl: '', model: '', webSearch: false, tinyfishKey: '' };
 
 async function loadUser(ctx) {
     if (ctx.user.data && cache.now() - ctx.user.at < config.TTL.CTX_IDLE) return ctx.user.data;
@@ -46,7 +46,9 @@ async function saveUser(ctx, user) {
         key: user.key || '',
         baseUrl: user.baseUrl || '',
         model: user.model || '',
-    };
+        webSearch: user.webSearch === true,
+        tinyfishKey: String(user.tinyfishKey || '').trim(),
+        };
     await drive.writeJson(ctx, rootId, 'user.json', clean);
     ctx.user = { data: clean, at: cache.now() };
     return clean;
@@ -293,7 +295,7 @@ async function saveChat(ctx, chatId, chat) {
 // Delta write: re-reads the chat fresh, then appends (or truncates from the repeated
 // promptId for edit/regenerate) so a parallel device's turns aren't overwritten.
 async function appendTurn(ctx, chatId, turn) {
-    const { promptId, userMessage, thinkMessage, assistantMessage, title, titleOverride } = turn;
+    const { promptId, userMessage, thinkMessage, assistantMessage, title, titleOverride, loopMessages } = turn;
     const chatsFolderId = await drive.ensureSubfolder(ctx, CHATS);
     const { data: fresh } = await readChatFile(ctx, chatsFolderId, chatId);
 
@@ -302,7 +304,12 @@ async function appendTurn(ctx, chatId, turn) {
     const base = repeatIdx !== -1 ? messages.slice(0, repeatIdx) : messages;
 
     const nextMessages = [...base, userMessage];
-    if (thinkMessage) nextMessages.push(thinkMessage);
+    if (Array.isArray(loopMessages) && loopMessages.length > 0) {
+        // full agentic loop verbatim: think / assistant(tool) / system(result) ... then final assistant
+        for (const m of loopMessages) if (m) nextMessages.push(m);
+    } else if (thinkMessage) {
+        nextMessages.push(thinkMessage);
+    }
     nextMessages.push(assistantMessage);
 
     const finalTitle = titleOverride || fresh.title || title || 'New Chat';

@@ -13,6 +13,24 @@ import * as api from './api';
 const TEMP_MEMORY_LIMIT_CHARS = 1500 * 4;
 const BACKEND_URL = `${process.env.REACT_APP_BACKEND_URL}`;
 
+// one turn can store several think rows (search loop) — merge them into a single thought blob
+const mergeThinkRows = (thinks) => {
+    const merged = [];
+    const index = new Map();
+    for (const t of thinks) {
+        const id = t.forMessage || t.id;
+        const content = t.content || '';
+        if (!index.has(id)) {
+            index.set(id, merged.length);
+            merged.push({ id, content });
+        } else {
+            const entry = merged[index.get(id)];
+            entry.content = entry.content ? entry.content + '\n\n' + content : content;
+        }
+    }
+    return merged;
+};
+
 const getTextToRender = (msg) => {
   let textToRender = msg.content;
   if (msg.role === 'assistant') {
@@ -31,13 +49,25 @@ const deepLinkChatId = () => {
   return m ? m[1] : null;
 };
 
+// cached sidebar list (history.json mirror) so the panel isn't empty while the backend answers
+const HISTORY_CACHE_KEY = 'chatbuddy_history_cache';
+const readHistoryCache = () => {
+  try {
+    const raw = localStorage.getItem(HISTORY_CACHE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (e) {
+    return [];
+  }
+};
+
 export default function App() {
   useEffect(() => { fetch(`${BACKEND_URL}/health`, { method: 'GET' }) }, []);
 
   const isDesktop = useMediaQuery('(min-width: 1024px)');
 
   // --- State Management ---
-  const [chatSessions, setChatSessions] = useState([]);
+  const [chatSessions, setChatSessions] = useState(readHistoryCache);
   const [activeChatId, setActiveChatId] = useState(() => sessionStorage.getItem('activeChatId') || crypto.randomUUID());
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
@@ -46,6 +76,8 @@ export default function App() {
   const [apiKey, setApiKey] = useState('');
   const [customEndpointUrl, setCustomEndpointUrl] = useState('');
   const [customBasicModel, setCustomBasicModel] = useState('');
+  const [webSearch, setWebSearch] = useState(false);
+  const [tinyfishKey, setTinyfishKey] = useState('');
   const [contextWindowIndex, setContextWindowIndex] = useState(() => 0);
   const [memories, setMemories] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -107,10 +139,12 @@ export default function App() {
         key: apiKey,
         baseUrl: customEndpointUrl,
         model: customBasicModel,
-      }).catch((err) => console.error('saveUser failed:', err));
-    }, 800);
-    return () => clearTimeout(timer);
-  }, [isAuthenticated, userNickname, systemPrompt, apiKey, customEndpointUrl, customBasicModel]);
+        webSearch,
+        tinyfishKey,
+        }).catch((err) => console.error('saveUser failed:', err));
+        }, 800);
+        return () => clearTimeout(timer);
+        }, [isAuthenticated, userNickname, systemPrompt, apiKey, customEndpointUrl, customBasicModel, webSearch, tinyfishKey]);
 
   useEffect(() => { if (activeChatId) sessionStorage.setItem('activeChatId', activeChatId); }, [activeChatId]);
   useEffect(() => { sessionStorage.setItem('selectedModel', model); }, [model]);
@@ -129,7 +163,7 @@ export default function App() {
       setMessages(visible);
       setThinkingProcesses(prev => ({
         ...prev,
-        [chatId]: thinks.map(t => ({ id: t.forMessage || t.id, content: t.content })),
+        [chatId]: mergeThinkRows(thinks),
       }));
       // hydrate attached files
       hydrateFiles(chatId, visible);
@@ -237,6 +271,8 @@ export default function App() {
         setApiKey(user.key || '');
         setCustomEndpointUrl(user.baseUrl || '');
         setCustomBasicModel(user.model || '');
+        setWebSearch(user.webSearch === true);
+        setTinyfishKey(user.tinyfishKey || '');
         setMemories((memory.memories || []).map(m => m.content));
         userLoadedRef.current = true;
 
@@ -245,7 +281,7 @@ export default function App() {
         let target = null;
         if (linked) target = linked;
         else if (storedActive && (chats || []).some(c => c.chatID === storedActive)) target = storedActive;
-        else if (chats && chats.length > 0) target = chats[0].chatID;
+        // fresh session (no deep link, no stored active chat) stays on the new blank chat
 
         if (target) {
           setActiveChatId(target);
@@ -258,7 +294,7 @@ export default function App() {
             setMessages(visible);
             setThinkingProcesses(prev => ({
               ...prev,
-              [target]: thinks.map(t => ({ id: t.forMessage || t.id, content: t.content })),
+              [target]: mergeThinkRows(thinks),
             }));
             hydrateFiles(target, visible);
           } catch (e) { /* chat may not exist yet */ }
@@ -271,9 +307,18 @@ export default function App() {
     bootstrap();
   }, []);
 
+  // keep the sidebar cache in sync with every rename / delete / new chat
+  useEffect(() => {
+    try {
+      localStorage.setItem(HISTORY_CACHE_KEY, JSON.stringify(chatSessions));
+    } catch (e) { /* quota / private mode */ }
+  }, [chatSessions]);
+
   // --- Event Handlers & Logic ---
   const handleResetApp = async () => {
     try { await api.logout(); } catch (e) { /* ignore */ }
+    sessionStorage.removeItem('activeChatId');
+    localStorage.removeItem(HISTORY_CACHE_KEY);
     setShowResetConfirm(false);
     window.location.reload();
   };
@@ -290,10 +335,17 @@ export default function App() {
     setModel(prev => prev === 'gemini-2.5-flash-lite' ? 'gemma-3-27b-it' : 'gemini-2.5-flash-lite');
   };
 
-  const handleLogin = () => { window.location.href = `${BACKEND_URL}/auth/google`; };
+  const handleLogin = () => {
+    sessionStorage.removeItem('activeChatId');
+    localStorage.removeItem(HISTORY_CACHE_KEY);
+    window.location.href = `${BACKEND_URL}/auth/google`;
+  };
 
   const handleLogout = async () => {
     try { await api.logout(); } catch (e) { /* ignore */ }
+    sessionStorage.removeItem('activeChatId');
+    localStorage.removeItem(HISTORY_CACHE_KEY);
+    setChatSessions([]);
     setIsAuthenticated(false);
   };
 
@@ -547,12 +599,15 @@ export default function App() {
   };
 
   // --- Greetings ---
-  let userName = userNickname || 'legend';
+  let userName = '';
   const [greetings, setGreetings] = useState();
   useEffect(() => {
-    userName = userNickname || userProfile?.name?.split(' ')[0] || 'legend';
-    userName = userName.charAt(0).toUpperCase() + userName.slice(1);
-    const listGreetings = ['Start a Conversation', `Yo! Welcome back, ${userName}.`];
+    // '<><NONE><>' is the "no nickname" sentinel (same one the backend honours)
+    const rawNickname = (userNickname || '').trim();
+    const isNoName = rawNickname === '<><NONE><>';
+    userName = isNoName ? '' : (rawNickname || userProfile?.name?.split(' ')[0] || 'legend');
+    if (userName) userName = userName.charAt(0).toUpperCase() + userName.slice(1);
+    const listGreetings = ['Start a Conversation', userName ? `Yo! Welcome back, ${userName}.` : 'Yo! Welcome back.'];
     setGreetings(listGreetings[Math.floor(Math.random() * listGreetings.length)]);
   }, [userProfile, userNickname]);
 
@@ -826,6 +881,10 @@ export default function App() {
           setCustomEndpointUrl={setCustomEndpointUrl}
           customBasicModel={customBasicModel}
           setCustomBasicModel={setCustomBasicModel}
+          webSearch={webSearch}
+          setWebSearch={setWebSearch}
+          tinyfishKey={tinyfishKey}
+          setTinyfishKey={setTinyfishKey}
           contextWindowIndex={contextWindowIndex}
           setContextWindowIndex={setContextWindowIndex}
           setShowResetConfirm={setShowResetConfirm}

@@ -3,14 +3,17 @@ const basic = require('../ModelInstructions/InstructionAbstraction/CoreInstructi
 
 const NL = String.fromCharCode(10);
 const TAG_REGEX = /\[(bio|title|temp)[:=]([^\]]*)\]/g;
+const TOOL_REGEX = /\[(search|scrape)[:=]([^\]]*)\]/g;
 
 // builds the system prompt + openai messages from stored chat messages
 // ctx: { user, memories: {user, recent}, profileName, chatId }
 function buildOpenAIMessages(chatMessages, ctx) {
     const { user, memories, profileName, chatId, zoneInfo, now } = ctx;
+    // web tool availability: strict boolean (toggle ON + usable key), prompt side consumes it
+    const webAvailable = ctx.webSearch === true;
 
     const sysParts = [];
-    sysParts.push('<system>', basic());
+    sysParts.push('<system>', basic(webAvailable));
 
     // user info block
     const nickname = (user.nickname || '').trim();
@@ -46,14 +49,32 @@ function buildOpenAIMessages(chatMessages, ctx) {
     const openAIMessages = [{ role: 'system', content: sysParts.join(NL + NL).replace(/\n\n\n+/g, '\n\n') }];
 
     // visible conversation (skip think entries)
-    const conversation = chatMessages.filter(m => m.role === 'user' || m.role === 'assistant');
+    const conversation = chatMessages.filter(m => m.role === 'user' || m.role === 'assistant' || m.role === 'system');
     const lastUserIndex = conversation.map(m => m.role).lastIndexOf('user');
+    const sourceRefs = [null];
 
     let userTurnCount = 0;
     for (let i = 0; i < conversation.length; i++) {
         const msg = conversation[i];
+        // tool result row: handed to the model as a plain user turn, no metadata
+        if (msg.role === 'system') {
+            openAIMessages.push({ role: 'user', content: '<user> ' + String(msg.content || '') + ' </user>' });
+            sourceRefs.push(null);
+            continue;
+        }
         if (msg.role !== 'user') {
-            openAIMessages.push({ role: 'assistant', content: String(msg.content || '') });
+            // stored assistant rows are the UI rendering wrapper {action, target, title, response};
+            // the model must only ever see the plain reply text
+            let assistantText = String(msg.content || '');
+            try {
+                const wrap = JSON.parse(assistantText);
+                if (wrap && typeof wrap.response === 'string' && !Array.isArray(wrap)) assistantText = wrap.response;
+            } catch (e) { /* plain text row (tool call) — keep as-is */ }
+            // never ship an empty assistant message — upstream proxies "sanitise" it with a
+            // '[System: Empty message content sanitised to satisfy protocol]' line the model then reads
+            if (!assistantText.trim()) assistantText = '(empty response)';
+            openAIMessages.push({ role: 'assistant', content: assistantText });
+            sourceRefs.push(msg);
             continue;
         }
         userTurnCount++;
@@ -81,10 +102,11 @@ function buildOpenAIMessages(chatMessages, ctx) {
 
         const wrapped = timeMetadata + isFirstInstruction + tempInstruction + NL + '<user> ' + String(msg.content || '') + ' </user>';
         openAIMessages.push({ role: 'user', content: wrapped });
-    }
+        sourceRefs.push(msg);
+        }
 
-    return openAIMessages;
-}
+        return { messages: openAIMessages, sourceRefs };
+        }
 
 // parse trailing tags out of the model tail buffer
 // returns { visible, helperOutput: [{action, target, title}], tags, removed: [...] }
@@ -131,6 +153,72 @@ function parseTags(tail) {
     }
 
     return { visible, tags, added, removed, title, temp };
+}
+
+// streaming hold-back: index of the earliest '[' that might begin a recognized tag.
+// Used to park a trailing piece of streamed text until the tag is decidable.
+function findHoldIndex(buf) {
+    const text = String(buf || '');
+    let pos = 0;
+    while (pos < text.length) {
+        const i = text.indexOf('[', pos);
+        if (i === -1) return text.length;
+        const rest = text.slice(i);
+        // complete tag (recognized or not) ends at ']'
+        const close = rest.indexOf(']');
+        if (close === -1) {
+            // unclosed: is what follows still a possible tag-name start?
+            const inner = rest.slice(1);
+            if (inner.length <= 2000 && (/^[a-zA-Z]{0,10}$/.test(inner) || /^[a-zA-Z]{0,10}[:=]/.test(inner))) return i;
+            pos = i + 1;
+            continue;
+        }
+        const head = rest.slice(0, close + 1);
+        if (/^\[(bio|title|temp|search|scrape)[:=]/.test(head)) return i;
+        // not a tag (e.g. a markdown link) — skip past it
+        pos = i + close + 1;
+    }
+    return text.length;
+}
+
+// find tool tags ([search: q] / [scrape: url1, url2]) in a model tail
+// returns { calls: [{name, args, raw}], firstIndex, visible }
+function parseToolCalls(tail) {
+    const text = String(tail || '');
+    TOOL_REGEX.lastIndex = 0;
+    const calls = [];
+    let firstIndex = -1;
+    let match;
+    while ((match = TOOL_REGEX.exec(text)) !== null) {
+        if (firstIndex === -1) firstIndex = match.index;
+        const name = match[1].toLowerCase();
+        const raw = match[2].trim();
+        let args = [];
+        if (name === 'search') {
+            if (raw) args = [raw];
+        } else if (name === 'scrape') {
+            args = raw.split(/[,\s]+/).map(s => s.trim()).filter(Boolean);
+        }
+        calls.push({ name, args, raw });
+    }
+    const visible = firstIndex === -1 ? text : text.slice(0, firstIndex);
+    return { calls, firstIndex, visible };
+}
+
+// strip backend-only rows before serving a chat to the UI:
+//  - every `system` row (tool results)
+//  - every `assistant` row immediately followed by a `system` row (the tool call)
+function filterVisibleMessages(messages) {
+    const list = Array.isArray(messages) ? messages : [];
+    const out = [];
+    for (let i = 0; i < list.length; i++) {
+        const m = list[i];
+        if (!m) continue;
+        if (m.role === 'system') continue;
+        if (m.role === 'assistant' && list[i + 1] && list[i + 1].role === 'system') continue;
+        out.push(m);
+    }
+    return out;
 }
 
 // apply memory diff to stored memories; returns { action, target, title } payloads + changed flag
@@ -187,4 +275,4 @@ function applyMemoryDiff(memories, added, removed, title, temp, chatId) {
     return { payloads, changed };
 }
 
-module.exports = { buildOpenAIMessages, parseTags, applyMemoryDiff };
+module.exports = { buildOpenAIMessages, parseTags, parseToolCalls, filterVisibleMessages, applyMemoryDiff, findHoldIndex };

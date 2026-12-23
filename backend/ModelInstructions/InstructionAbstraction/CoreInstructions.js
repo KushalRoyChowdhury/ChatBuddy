@@ -1,16 +1,20 @@
 const mainContext = require('../ChatBuddy_CoreInstructions/chatBuddy');
 const memoryBehaviour = require('../ChatBuddy_CoreInstructions/memoryInstructions');
+const webInstruction = require('../ChatBuddy_CoreInstructions/webInstructions')
 const modelBehaviour = require('../ChatBuddy_CoreInstructions/modelBehaviour');
 
 
 
-const coreInstructions = () => {
+const coreInstructions = (webAvailable) => {
 return `${mainContext}
 
 ${modelBehaviour}
 
 -- Memory --
-${memoryBehaviour}`.trim();
+${memoryBehaviour}
+
+${webAvailable ? `-- Web Tools --
+${webInstruction}` : ''}`.trim();
 }
 
 module.exports = coreInstructions;

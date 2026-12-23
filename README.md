@@ -14,25 +14,23 @@ Welcome to ChatBuddy, a feature-rich web application that brings advanced AI mod
 
 -   **💬 Multi-Chat Support**: Manage multiple conversations at once. Each chat is saved independently, allowing you to switch between different topics and contexts without losing your history.
 -   **🖼️ Image Sharing**: Upload and discuss images directly in the chat.
--   **🎬 Video & Audio Sharing**: Share video and audio files with the Advanced Model.
--   **📂 File Sharing**: Share documents and text files.
--   **🔌 Bring Your Own Provider**: Any OpenAI-compatible endpoint with your own API key and model names.
--   **💭 Advanced Reasoning Mode**: A special mode for the Advanced model to tackle complex problems step-by-step.
+-   **📂 File Sharing**: Share text and Markdown files in the chat.
+-   **🔌 Bring Your Own Provider**: Any OpenAI-compatible endpoint with your own API key and model name.
+-   **💭 Thinking Mode**: Toggle Thinking in the prompt bar to make the model reason step-by-step before answering.
 -   **🤔 Model Thinking Transparency**: See the AI's reasoning process.
--   **🔎 Google Search & URL Context**: The advanced model can access web for up-to-date information.
--   **📝 Persistent State**: Nothing is stored in the browser — chats, files, memories, and settings live in your Google Drive app data.
+-   **🔎 Web Search & Page Reading (Optional)**: Enable Web Search in Options and add your own free TinyFish API key — the model can search the web (`[search: query]`) and read pages (`[scrape: url]`) for up-to-date information.
+-   **📝 Persistent State**: Chats, files, memories, and settings live in your Google Drive app data — only a lightweight chat-list cache (localStorage) and session prefs (active chat, selected model) stay in the browser.
 -   **🔄 Cross-Device Sync**: Each chat is its own file in Google Drive, loaded on demand. Switch devices and pick up exactly where you left off.
 -   **🔗 Deep Links**: Shareable chat URLs (`/c/<chatId>`) open the chat directly.
 -   **🗂️ File Library**: Uploaded images and documents stay in your Drive chat library until you delete the chat.
 -   **✈️ Automatic Migration**: Existing chats, memories, settings, and images are carried over on first login.
 -   **🧠 Advanced Memory System**: A diff-based memory protocol — the AI remembers, forgets, and updates facts about you automatically and reliably.
--   **🔧 Full Configurability**: Custom instructions, endpoint URL, API key, model names, and a **customizable context window** in Settings.
+-   **🔧 Full Configurability**: Custom instructions, endpoint URL, API key, model name, and optional Web Search in Settings.
 -   **💻 Rich Markdown & Code Rendering**: Full GFM Markdown and LaTeX support.
 -   **🛠️ Utility Features**: Export/import chats and export memories.
 -   **📱 Responsive Design**: A clean, modern, and fully responsive UI.
 -   **🌗 Auto Dark Mode**: The UI automatically adapts to your system's theme.
--   **🚄 Performance Friendly**: Enjoy a smooth and snappy UI with memoized components; for an even smoother experience, especially on lower-end devices, you can toggle off **Advanced Rendering** in the **Settings** menu.
--   **📊 In-App Daily Usage Tracker** *(Experimental)*: Track daily usage of each model in-app.
+-   **🚄 Performance Friendly**: Enjoy a smooth and snappy UI with memoized components; for an even smoother experience, especially on lower-end devices, you can toggle off **Advanced Rendering** in the **Options** menu.
 
 ---
 
@@ -59,6 +57,7 @@ Welcome to ChatBuddy, a feature-rich web application that brings advanced AI mod
     -   `express-fileupload` for file uploads.
     -   `cookie-parser` with HttpOnly cookie sessions.
     -   `pako` for reading legacy compressed app data during migration.
+    -   TinyFish (TinySearch + TinyFetch) for optional web search & page reading (user-supplied API key).
 -   **Build Tools & Utilities**:
     -   `react-scripts`
     -   `nodemon`
@@ -126,7 +125,8 @@ For a detailed explanation of the project structure, please see the [Project Str
 A **custom endpoint URL and API key are required** — any OpenAI-compatible provider works.
 
 1.  Paste the **endpoint URL** and **API key** into the ChatBuddy **Options** menu.
-2.  Set your model names and pick a context window.
+2.  Set your model name.
+3.  Optionally toggle **Enable Web Search** and paste a free **TinyFish API key** for web search.
 
 ---
 

@@ -33,6 +33,10 @@ const Modals = React.memo(({
     setCustomEndpointUrl,
     customBasicModel,
     setCustomBasicModel,
+    webSearch,
+    setWebSearch,
+    tinyfishKey,
+    setTinyfishKey,
 
     contextWindowIndex,
     setContextWindowIndex,
@@ -446,6 +450,44 @@ const Modals = React.memo(({
                                             placeholder='e.g. gemma-4-31b-it'
                                         />
                                     </div>
+                            </div>
+
+                            <div className='border border-gray-200 dark:border-gray-700 p-3 rounded-xl bg-gray-50/50 dark:bg-black/20 space-y-3'>
+                                <button onClick={() => setWebSearch(!webSearch)} className="w-full active:scale-[0.98] transition-all flex items-center justify-between group">
+                                    <div className="text-left">
+                                        <div className="text-sm font-medium text-gray-900 dark:text-white">Enable Web Search</div>
+                                        <div className='text-gray-500 dark:text-gray-400 text-xs mt-1'>
+                                            Let the model search the web and read pages using your TinyFish API key.
+                                        </div>
+                                    </div>
+                                    <div className={`w-12 h-6 rounded-full transition-colors duration-200 ease-in-out relative ${webSearch ? 'bg-blue-600' : 'bg-gray-200 dark:bg-gray-700'}`}>
+                                        <div className={`absolute top-1 left-1 w-4 h-4 rounded-full bg-white shadow-sm transition-transform duration-200 ease-in-out ${webSearch ? 'translate-x-4 md:translate-x-6' : 'translate-x-0'}`} />
+                                    </div>
+                                </button>
+                                <AnimatePresence>
+                                    {webSearch && (
+                                        <motion.div
+                                            initial={{ opacity: 0, height: 0 }}
+                                            animate={{ opacity: 1, height: 'auto' }}
+                                            exit={{ opacity: 0, height: 0 }}
+                                            className="overflow-hidden"
+                                        >
+                                            <label className='block text-xs font-medium text-gray-600 dark:text-gray-300 mb-1'>
+                                                TinyFish API Key
+                                            </label>
+                                            <input
+                                                type="password"
+                                                value={tinyfishKey}
+                                                onChange={(e) => setTinyfishKey(e.target.value)}
+                                                className={inputClass}
+                                                placeholder="Your TinyFish API key (free tier works)"
+                                            />
+                                            <div className='text-gray-500 dark:text-gray-400 text-xs mt-1'>
+                                                Get one at agent.tinyfish.ai/api-keys. Required for web search.
+                                            </div>
+                                        </motion.div>
+                                    )}
+                                </AnimatePresence>
                             </div>
 
                             <div className='border border-gray-200 dark:border-gray-700 p-3 rounded-xl bg-gray-50/50 dark:bg-black/20'>
