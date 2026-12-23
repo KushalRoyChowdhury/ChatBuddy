@@ -271,53 +271,7 @@ const Modals = React.memo(({
                 </motion.div>
             )}
 
-            {showMemoriesImportExport && (
-                <motion.div className="fixed inset-0 max-h-dvh z-50 flex items-center justify-center p-4">
-                    <motion.div
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        exit={{ opacity: 0 }}
-                        className={backdropOverlayClass}
-                        onClick={() => setShowMemoriesImportExport(false)}
-                    />
-                    <motion.div
-                        initial={{ opacity: 0, scale: 0.95, y: 0 }}
-                        animate={{ opacity: 1, scale: 1, y: 0 }}
-                        exit={{ opacity: 0, scale: 0.95, y: 0 }}
-                        className={getModalClass()}
-                    >
-                        <div className="p-6">
-                            <h3 className="text-xl font-bold text-gray-900 dark:text-white">
-                                Manage Memories
-                            </h3>
-                            <p className="text-sm text-gray-500 dark:text-gray-400 mt-2">
-                                Import a list of memories to append them to your current list,
-                                or export your current list to a JSON file.
-                            </p>
-                        </div>
-                        <div className="p-4 bg-gray-50/50 dark:bg-black/20 flex justify-end gap-3">
-                            <button
-                                onClick={() => setShowMemoriesImportExport(false)}
-                                className={buttonSecondaryClass}
-                            >
-                                Cancel
-                            </button>
-                            <button
-                                onClick={handleImportMemoriesClick}
-                                className={buttonSecondaryClass}
-                            >
-                                Import Memories
-                            </button>
-                            <button
-                                onClick={exportMemoriesAsJson}
-                                className={buttonPrimaryClass}
-                            >
-                                Export Memories
-                            </button>
-                        </div>
-                    </motion.div>
-                </motion.div>
-            )}
+
 
             {showMemories && (
                 <motion.div className="fixed inset-0 max-h-dvh z-50 flex items-center justify-center p-4">
@@ -411,10 +365,10 @@ const Modals = React.memo(({
 
                         <div className="p-4 bg-gray-50/50 dark:bg-black/20 flex justify-end gap-3 border-t border-gray-200 dark:border-gray-700">
                             <button
-                                onClick={() => { setShowMemoriesImportExport(true); setShowMemories(false); }}
+                                onClick={exportMemoriesAsJson}
                                 className={buttonSecondaryClass}
                             >
-                                Manage Memories
+                                Export Memories
                             </button>
                             <button
                                 onClick={() => setShowMemories(false)}

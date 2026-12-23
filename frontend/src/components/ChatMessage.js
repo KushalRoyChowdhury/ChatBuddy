@@ -7,10 +7,8 @@ import { parseReplyContent } from '../replyContext';
 
 const ChatMessage = React.memo(({ msg, thought, messageImageMap, getTextToRender, setShowMemories, loading, modelUsed, loadingFinished, lastBubble, regenerateResponse, editingMsg, startEditMessage }) => {
 
-  const getUserBubbleClass = (msgModel) => {
-    return msgModel === 'gemini-2.5-flash-lite'
-      ? 'bg-blue-100 dark:bg-blue-900 text-blue-900 dark:text-blue-100 rounded-3xl rounded-br-none shadow-sm'
-      : msgModel === 'image' ? 'bg-orange-100 dark:bg-orange-900 text-orange-900 dark:text-orange-100 rounded-3xl rounded-br-none shadow-sm' : 'bg-green-100 dark:bg-green-900 text-green-900 dark:text-green-100 rounded-3xl rounded-br-none shadow-sm';
+  const getUserBubbleClass = () => {
+    return 'bg-[rgb(229,229,229)] dark:bg-[rgb(64,64,64)] text-[rgb(30,30,30)] dark:text-[rgb(240,240,240)] rounded-3xl rounded-br-none shadow-sm';
   };
 
   return (
@@ -38,12 +36,14 @@ const ChatMessage = React.memo(({ msg, thought, messageImageMap, getTextToRender
           return (
             <div className="mb-2 flex flex-wrap gap-2 justify-end">
               {fileDataList.map((fileData, index) => {
-                const { base64Data, mimeType, fileName } = fileData;
+                const { url, base64Data, mimeType, fileName } = fileData;
+                const isImage = (mimeType || '').startsWith('image/');
+                const imgSrc = url || (base64Data ? `data:${mimeType || 'application/octet-stream'};base64,${base64Data}` : null);
                 return (
                   <div key={index} className="relative">
-                    {base64Data ? (
+                    {isImage && imgSrc ? (
                       <img
-                        src={`data:${mimeType || 'application/octet-stream'};base64,${base64Data}`}
+                        src={imgSrc}
                         alt="Uploaded by user"
                         className="max-w-xs max-h-64 rounded-lg object-cover"
                       />
@@ -136,19 +136,17 @@ const ChatMessage = React.memo(({ msg, thought, messageImageMap, getTextToRender
 
           return isHelperArrived && (
             <div className="mt-2 text-xs text-gray-500 dark:text-gray-400 italic border-t border-gray-200 dark:border-gray-700 p-2 font-normal flex justify-between items-center gap-2">
-              <span className='inline-flex items-center gap-2'>
-                Model: {msg.model === 'gemini-2.5-flash-lite' ? ' Reasoning' : msg.model === 'image' ? ' ImageGen' : ' Chat'}
-                <button
-                  type='button'
-                  onClick={() => regenerateResponse && regenerateResponse(msg)}
-                  title='Regenerate response'
-                  className={`transition-all active:scale-90 rounded-full ${loading ? 'opacity-40 pointer-events-none' : 'hover:text-blue-500 dark:hover:text-blue-400 cursor-pointer'}`}
-                >
-                  <svg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' strokeWidth={1.5} stroke='currentColor' className='size-4'>
-                    <path strokeLinecap='round' strokeLinejoin='round' d='M19.5 12c0-1.232-.046-2.453-.138-3.662a4.006 4.006 0 0 0-3.7-3.7 48.678 48.678 0 0 0-7.324 0 4.006 4.006 0 0 0-3.7 3.7c-.017.22-.032.441-.046.662M19.5 12l3-3m-3 3-3-3m-12 3c0 1.232.046 2.453.138 3.662a4.006 4.006 0 0 0 3.7 3.7 48.656 48.656 0 0 0 7.324 0 4.006 4.006 0 0 0 3.7-3.7c.017-.22.032-.441.046-.662M4.5 12l3 3m-3-3-3 3' />
-                  </svg>
-                </button>
-              </span>
+              <button
+                type='button'
+                onClick={() => regenerateResponse && regenerateResponse(msg)}
+                title='Regenerate response'
+                className={`inline-flex items-center gap-2 transition-all active:scale-90 rounded-full ${loading ? 'opacity-40 pointer-events-none' : 'hover:text-blue-500 dark:hover:text-blue-400 cursor-pointer'}`}
+              >
+                <svg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' strokeWidth={1.5} stroke='currentColor' className='size-4'>
+                  <path strokeLinecap='round' strokeLinejoin='round' d='M19.5 12c0-1.232-.046-2.453-.138-3.662a4.006 4.006 0 0 0-3.7-3.7 48.678 48.678 0 0 0-7.324 0 4.006 4.006 0 0 0-3.7 3.7c-.017.22-.032.441-.046.662M19.5 12l3-3m-3 3-3-3m-12 3c0 1.232.046 2.453.138 3.662a4.006 4.006 0 0 0 3.7 3.7 48.656 48.656 0 0 0 7.324 0 4.006 4.006 0 0 0 3.7-3.7c.017-.22.032-.441.046-.662M4.5 12l3 3m-3-3-3 3' />
+                </svg>
+                <span>Retry</span>
+              </button>
               <div className="flex gap-2">
                 {msg.memoryStatus === 'permanent' || msg.memoryStatus === 'both' ? <span onClick={() => setShowMemories(true)} className="inline-flex cursor-pointer rounded-2xl items-center px-2 py-0.5 text-xs font-normal transition-all bg-yellow-100 dark:bg-yellow-900 hover:bg-yellow-200 dark:hover:bg-yellow-900/60 text-yellow-800 dark:text-yellow-200">Memory Updated</span> : null}
               </div>

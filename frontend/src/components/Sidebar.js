@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 
-const Sidebar = ({ chatSessions, activeChatId, setActiveChatId, setChatSessions, isSidebarOpen, setIsSidebarOpen, isDesktop, handleSettingsClick, handleImportClick, setShowExportOptions, setTempMemories, setUploadedImages, setMessageImageMap, loading, setShowNotAvailablePopup, setThinkingProcesses, glassMode }) => {
+const Sidebar = ({ chatSessions, activeChatId, setActiveChatId, setChatSessions, isSidebarOpen, setIsSidebarOpen, isDesktop, handleSettingsClick, handleImportClick, setShowExportOptions, loading, setShowNotAvailablePopup, glassMode, onRenameChat, onDeleteChat, onNewChat, chatHasMessages }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [renamingId, setRenamingId] = useState(null);
   const [renameValue, setRenameValue] = useState('');
@@ -84,10 +84,14 @@ const Sidebar = ({ chatSessions, activeChatId, setActiveChatId, setChatSessions,
       setShowNotAvailablePopup(true);
       return;
     }
-    const newChatId = crypto.randomUUID();
-    setActiveChatId(newChatId);
-    if (!isDesktop) {
-      setIsSidebarOpen(false);
+    if (onNewChat) {
+      onNewChat();
+    } else {
+      const newChatId = crypto.randomUUID();
+      setActiveChatId(newChatId);
+      if (!isDesktop) {
+        setIsSidebarOpen(false);
+      }
     }
   };
 
@@ -96,22 +100,13 @@ const Sidebar = ({ chatSessions, activeChatId, setActiveChatId, setChatSessions,
       setShowNotAvailablePopup(true);
       return;
     }
-    const chatMessages = chatSessions.find(session => session.chatID === chatIdToDelete)?.chat || [];
-    const messageIdsToDelete = new Set(chatMessages.map(msg => msg.id));
-
-    setChatSessions(prevSessions => prevSessions.filter(session => session.chatID !== chatIdToDelete));
-    setTempMemories(prevMemories => prevMemories.filter(memory => memory.id !== chatIdToDelete));
-    setUploadedImages(prevImages => prevImages.filter(image => !messageIdsToDelete.has(image.id)));
-    setMessageImageMap(prevMap => prevMap.filter(map => !messageIdsToDelete.has(map.id)));
-    setThinkingProcesses(prev => {
-      const newThinkingProcesses = { ...prev };
-      delete newThinkingProcesses[chatIdToDelete];
-      return newThinkingProcesses;
-    });
-
-    if (activeChatId === chatIdToDelete) {
-      const newActiveId = crypto.randomUUID();
-      setActiveChatId(newActiveId);
+    if (onDeleteChat) {
+      onDeleteChat(chatIdToDelete);
+    } else {
+      setChatSessions(prevSessions => prevSessions.filter(session => session.chatID !== chatIdToDelete));
+      if (activeChatId === chatIdToDelete) {
+        setActiveChatId(crypto.randomUUID());
+      }
     }
   };
 
@@ -125,11 +120,16 @@ const Sidebar = ({ chatSessions, activeChatId, setActiveChatId, setChatSessions,
   };
 
   const handleRenameSubmit = (chatId) => {
-    setChatSessions(prevSessions =>
-      prevSessions.map(session =>
-        session.chatID === chatId ? { ...session, title: renameValue } : session
-      )
-    );
+    const newTitle = renameValue;
+    if (onRenameChat) {
+      onRenameChat(chatId, newTitle);
+    } else {
+      setChatSessions(prevSessions =>
+        prevSessions.map(session =>
+          session.chatID === chatId ? { ...session, title: newTitle } : session
+        )
+      );
+    }
     setRenamingId(null);
     setRenameValue('');
   };
@@ -144,9 +144,9 @@ const Sidebar = ({ chatSessions, activeChatId, setActiveChatId, setChatSessions,
     const searchTermLower = searchTerm.toLowerCase();
 
     return (
-      session.title.toLowerCase().includes(searchTermLower) ||
+      (session.title || '').toLowerCase().includes(searchTermLower) ||
       (session.chat && session.chat.some(message =>
-        message.content && message.content.toLowerCase().includes(searchTermLower)
+        message.content && typeof message.content === 'string' && message.content.toLowerCase().includes(searchTermLower)
       ))
     );
   });
@@ -180,7 +180,7 @@ const Sidebar = ({ chatSessions, activeChatId, setActiveChatId, setChatSessions,
           {filteredChatSessions.map(session => (
             <div
               key={session.chatID}
-              className={`p-3 h-12 mb-2 rounded-xl w-full cursor-pointer group flex items-center transition-all ${session.chat.length === 0 && 'hidden'} ${activeChatId === session.chatID ? 'bg-blue-100 dark:bg-blue-900/50 text-blue-900 dark:text-blue-100' : 'hover:bg-gray-200/50 dark:hover:bg-white/10 text-gray-700 dark:text-gray-300'}`}
+              className={`p-3 h-12 mb-2 rounded-xl w-full cursor-pointer group flex items-center transition-all ${(Array.isArray(session.chat) && session.chat.length === 0) && 'hidden'} ${activeChatId === session.chatID ? 'bg-blue-100 dark:bg-blue-900/50 text-blue-900 dark:text-blue-100' : 'hover:bg-gray-200/50 dark:hover:bg-white/10 text-gray-700 dark:text-gray-300'}`}
               onClick={() => {
                 if (loading) {
                   setShowNotAvailablePopup(true);
@@ -222,7 +222,7 @@ const Sidebar = ({ chatSessions, activeChatId, setActiveChatId, setChatSessions,
           ))}
         </div>
         <div className="p-4 min-w-80">
-          {activeChat && activeChat.chat.length > 0 ? (
+          {chatHasMessages ? (
             <button onClick={() => setShowExportOptions(true)} className="w-full px-4 py-2 rounded-xl text-sm font-medium bg-gray-100 text-gray-700 hover:bg-gray-200 dark:bg-white/10 dark:text-gray-200 dark:hover:bg-white/20 transition-all active:scale-[0.97] mb-2">Export Chat</button>
           ) : (
             <button onClick={handleImportClick} className="w-full px-4 py-2 rounded-xl text-sm font-medium bg-gray-100 text-gray-700 hover:bg-gray-200 dark:bg-white/10 dark:text-gray-200 dark:hover:bg-white/20 transition-all active:scale-[0.97] mb-2">Import Chat</button>
@@ -283,7 +283,7 @@ const Sidebar = ({ chatSessions, activeChatId, setActiveChatId, setChatSessions,
             {filteredChatSessions.map(session => (
               <div
                 key={session.chatID}
-                className={`p-3 mb-2 rounded-xl cursor-pointer flex items-center transition-all ${session.chat.length === 0 && 'hidden'} ${activeChatId === session.chatID ? 'bg-blue-100 dark:bg-blue-900/50 text-blue-900 dark:text-blue-100' : 'hover:bg-gray-200/50 dark:hover:bg-white/10 text-gray-700 dark:text-gray-300'}`}
+                className={`p-3 mb-2 rounded-xl cursor-pointer flex items-center transition-all ${(Array.isArray(session.chat) && session.chat.length === 0) && 'hidden'} ${activeChatId === session.chatID ? 'bg-blue-100 dark:bg-blue-900/50 text-blue-900 dark:text-blue-100' : 'hover:bg-gray-200/50 dark:hover:bg-white/10 text-gray-700 dark:text-gray-300'}`}
                 onClick={() => {
                   if (loading) {
                     setShowNotAvailablePopup(true);
@@ -326,7 +326,7 @@ const Sidebar = ({ chatSessions, activeChatId, setActiveChatId, setChatSessions,
             ))}
           </div>
           <div className="p-4">
-            {activeChat && activeChat.chat.length > 0 ? (
+            {chatHasMessages ? (
               <button onClick={() => { setShowExportOptions(true); setIsSidebarOpen(false); }} className="w-full px-4 py-2 rounded-xl text-sm font-medium bg-gray-100 text-gray-700 hover:bg-gray-200 dark:bg-white/10 dark:text-gray-200 dark:hover:bg-white/20 transition-all active:scale-[0.97] mb-2">Export Chat</button>
             ) : (
               <button onClick={() => { handleImportClick(); setIsSidebarOpen(false); }} className="w-full px-4 py-2 rounded-xl text-sm font-medium bg-gray-100 text-gray-700 hover:bg-gray-200 dark:bg-white/10 dark:text-gray-200 dark:hover:bg-white/20 transition-all active:scale-[0.97] mb-2">Import Chat</button>
