@@ -251,9 +251,11 @@ router.post('/deleteMem', requireAuth, async (req, res) => {
         const memory = String((req.body && req.body.memory) || '');
         if (!memory) return res.status(400).json({ error: 'memory required' });
         const ctx = req.ctx;
-        const memories = await stores.loadMemories(ctx);
-        const user = stores.removeMemory(memories.user, memory);
-        await stores.saveMemories(ctx, { ...memories, user });
+        await stores.updateMemories(ctx, (fresh) => {
+                const before = fresh.user.length;
+                fresh.user = stores.removeMemory(fresh.user, memory);
+                return { changed: fresh.user.length !== before };
+        });
         res.json({ success: true });
     } catch (error) {
         console.error('deleteMem error:', error);

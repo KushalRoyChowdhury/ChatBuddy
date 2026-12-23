@@ -230,7 +230,15 @@ router.post('/message', requireAuth, async (req, res) => {
             const parsed = model.parseTags(pendingTail);
             if (parsed.visible) releaseTail(parsed.visible);
 
-            const { payloads, changed } = model.applyMemoryDiff(memories, parsed.added, parsed.removed, parsed.title, parsed.temp, chatId);
+            // memory diff applied against a FRESH read so parallel devices don't clobber each other
+            let payloads = [];
+            let changed = false;
+            await stores.updateMemories(ctx, (fresh) => {
+                    const result = model.applyMemoryDiff(fresh, parsed.added, parsed.removed, parsed.title, parsed.temp, chatId);
+                    payloads = result.payloads;
+                    changed = result.changed;
+                    return { changed: result.changed };
+            });
 
             // build assistant message
             const assistantId = crypto.randomUUID();
@@ -251,20 +259,22 @@ router.post('/message', requireAuth, async (req, res) => {
                 memoryStatus,
             };
 
-            const nextMessages = [...conversation];
-            if (fullThought) {
-                nextMessages.push({ id: crypto.randomUUID(), role: 'think', content: fullThought, model: modelChoice || selectedModel, forMessage: assistantId });
-            }
-            nextMessages.push(assistantMessage);
+            const thinkMessage = fullThought
+                ? { id: crypto.randomUUID(), role: 'think', content: fullThought, model: modelChoice || selectedModel, forMessage: assistantId }
+                : null;
 
             const nextTitle = parsed.title ? String(parsed.title).slice(0, 120) : (chat.title || 'New Chat');
 
-            // PERSIST BEFORE DONE
+            // PERSIST BEFORE DONE (delta write: fresh read + append/truncate by promptId)
             await stores.ensureHistoryEntry(ctx, chatId, nextTitle);
-            await stores.saveChat(ctx, chatId, { title: nextTitle, messages: nextMessages });
-            if (changed) {
-                await stores.saveMemories(ctx, memories);
-            }
+            await stores.appendTurn(ctx, chatId, {
+                promptId,
+                userMessage,
+                thinkMessage,
+                assistantMessage,
+                title: nextTitle,
+                titleOverride: parsed.title ? String(parsed.title).slice(0, 120) : null,
+            });
 
             // send helper payloads then done
             for (const payload of payloads) {

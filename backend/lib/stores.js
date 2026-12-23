@@ -2,10 +2,7 @@ const config = require('./config');
 const drive = require('./drive');
 const cache = require('./cache');
 
-const DAY = 24 * 60 * 60 * 1000;
-
 // directory names
-const ROOT = null; // resolved via drive.ensureRoot
 const CHATS = 'chats';
 const LIBRARY = 'library';
 
@@ -74,6 +71,30 @@ async function loadMemories(ctx) {
     return data;
 }
 
+// Fresh read -> mutate -> write, so parallel devices don't clobber memory updates.
+// mutator(fresh) may return { changed: false } to skip the write.
+async function updateMemories(ctx, mutator) {
+    const rootId = await drive.ensureRoot(ctx);
+    const [userMem, recentMem] = await Promise.all([
+        drive.readJson(ctx, rootId, 'memories-user.json'),
+        drive.readJson(ctx, rootId, 'memories-recent.json'),
+    ]);
+    const fresh = {
+        user: Array.isArray(userMem) ? userMem : [],
+        recent: Array.isArray(recentMem) ? recentMem : [],
+    };
+    const result = mutator ? mutator(fresh) : { changed: false };
+    const shouldWrite = !result || result.changed !== false;
+    if (shouldWrite) {
+        await Promise.all([
+            drive.writeJson(ctx, rootId, 'memories-user.json', fresh.user || []),
+            drive.writeJson(ctx, rootId, 'memories-recent.json', fresh.recent || []),
+        ]);
+    }
+    ctx.memories = { data: fresh, at: cache.now() };
+    return result;
+}
+
 async function saveMemories(ctx, data) {
     const rootId = await drive.ensureRoot(ctx);
     await Promise.all([
@@ -131,24 +152,83 @@ async function saveHistory(ctx, history) {
     return history;
 }
 
+// Fresh read-modify-write of history.json under a lock.
+// mutator(history) returns { next, changed }.
+async function mergeHistory(ctx, mutator) {
+    return cache.withLock(ctx, 'history', async () => {
+        const rootId = await drive.ensureRoot(ctx);
+        const raw = await drive.readJson(ctx, rootId, 'history.json');
+        const current = Array.isArray(raw) ? raw : [];
+        const { next, changed } = mutator(current);
+        if (changed) {
+            await drive.writeJson(ctx, rootId, 'history.json', next);
+            ctx.history = { data: next, at: cache.now() };
+        } else {
+            ctx.history = { data: current, at: cache.now() };
+        }
+        return next;
+    });
+}
+
 // stitched chat list: history titles + /chats lastModified
+// reads history fresh and unions with /chats so a lost history update
+// (parallel device) can't hide a chat — and heals history.json on the way.
 async function loadChatList(ctx) {
     const rootId = await drive.ensureRoot(ctx);
     const chatsFolderId = await drive.ensureSubfolder(ctx, CHATS);
 
-    const [history, chatFiles] = await Promise.all([
-        loadHistory(ctx),
+    const [historyRaw, chatFiles] = await Promise.all([
+        drive.readJson(ctx, rootId, 'history.json'),
         drive.listChildren(ctx, chatsFolderId),
     ]);
+    const history = Array.isArray(historyRaw) ? historyRaw : [];
 
     const lastUpdatedMap = new Map();
+    const fileByName = new Map();
     for (const f of chatFiles) {
         if (!f.name || !f.name.endsWith('.json')) continue;
         const id = f.name.slice(0, -5);
         lastUpdatedMap.set(id, f.modifiedTime || null);
+        fileByName.set(f.name, f);
     }
 
-    const list = history.map(entry => ({
+    const byId = new Map();
+    for (const entry of history) {
+        if (!entry || !entry.chatId) continue;
+        const id = String(entry.chatId);
+        byId.set(id, { chatId: id, title: entry.title || 'New Chat' });
+    }
+
+    // union: chats on drive but missing from history
+    const missing = [...lastUpdatedMap.keys()].filter(id => !byId.has(id));
+    if (missing.length > 0) {
+        await Promise.all(missing.map(async (id) => {
+            let title = 'New Chat';
+            const file = fileByName.get(`${id}.json`);
+            if (file) {
+                try {
+                    const buf = await drive.readMedia(ctx, file.id);
+                    const parsed = JSON.parse(buf.toString('utf-8'));
+                    if (parsed && parsed.title) title = String(parsed.title).slice(0, 120);
+                } catch (e) { /* keep default */ }
+            }
+            byId.set(id, { chatId: id, title });
+        }));
+
+        // heal history.json so the next reader sees them too
+        await mergeHistory(ctx, (current) => {
+            const known = new Set(current.map(h => String(h.chatId)));
+            const additions = [...byId.values()]
+                .filter(e => !known.has(e.chatId))
+                .map(e => ({ chatId: e.chatId, title: e.title }));
+            if (additions.length === 0) return { next: current, changed: false };
+            return { next: [...current, ...additions], changed: true };
+        });
+    } else {
+        ctx.history = { data: history, at: cache.now() };
+    }
+
+    const list = [...byId.values()].map(entry => ({
         chatID: entry.chatId,
         title: entry.title || 'New Chat',
         lastUpdated: lastUpdatedMap.get(entry.chatId) || null,
@@ -166,27 +246,73 @@ async function loadChatList(ctx) {
 
 // --- chats/<chatId>.json : {chatID, title, messages:[...]} ---
 
-async function loadChat(ctx, chatId) {
-    const cached = ctx.chats.get(chatId);
-    if (cached && cache.now() - cached.at < config.TTL.CHAT) return cached.data;
+async function readChatFile(ctx, chatsFolderId, chatId) {
+    const file = await drive.findChild(ctx, chatsFolderId, `${chatId}.json`);
+    if (!file) return { data: { chatID: chatId, title: 'New Chat', messages: [] }, modifiedTime: null };
+    const modifiedTime = file.modifiedTime || null;
+    try {
+        const buf = await drive.readMedia(ctx, file.id);
+        const parsed = JSON.parse(buf.toString('utf-8'));
+        if (parsed && Array.isArray(parsed.messages)) return { data: parsed, modifiedTime };
+    } catch (e) { /* fall through to default */ }
+    return { data: { chatID: chatId, title: 'New Chat', messages: [] }, modifiedTime };
+}
 
+// Cache hit verifies Drive modifiedTime first, so changes from another device show up.
+async function loadChat(ctx, chatId, opts = {}) {
+    const cached = ctx.chats.get(chatId);
+    const fresh = opts.fresh === true;
     const chatsFolderId = await drive.ensureSubfolder(ctx, CHATS);
-    const chat = await drive.readJson(ctx, chatsFolderId, `${chatId}.json`);
-    const data = chat && Array.isArray(chat.messages) ? chat : { chatID: chatId, title: 'New Chat', messages: [] };
-    ctx.chats.set(chatId, { data, at: cache.now() });
+
+    if (cached && !fresh && cache.now() - cached.at < config.TTL.CHAT) {
+        try {
+            const meta = await drive.findChild(ctx, chatsFolderId, `${chatId}.json`);
+            const mt = meta ? (meta.modifiedTime || null) : null;
+            if (mt === (cached.modifiedTime || null)) {
+                cached.at = cache.now();
+                return cached.data;
+            }
+        } catch (e) {
+            return cached.data;
+        }
+    }
+
+    const { data, modifiedTime } = await readChatFile(ctx, chatsFolderId, chatId);
+    ctx.chats.set(chatId, { data, at: cache.now(), modifiedTime });
     return data;
 }
 
 async function saveChat(ctx, chatId, chat) {
     const chatsFolderId = await drive.ensureSubfolder(ctx, CHATS);
     const payload = { chatID: chatId, title: chat.title || 'New Chat', messages: chat.messages || [] };
-    await drive.writeJson(ctx, chatsFolderId, `${chatId}.json`, payload);
-    ctx.chats.set(chatId, { data: payload, at: cache.now() });
+    const written = await drive.writeJson(ctx, chatsFolderId, `${chatId}.json`, payload);
+    ctx.chats.set(chatId, { data: payload, at: cache.now(), modifiedTime: (written && written.modifiedTime) || null });
+    return payload;
+}
+
+// Delta write: re-reads the chat fresh, then appends (or truncates from the repeated
+// promptId for edit/regenerate) so a parallel device's turns aren't overwritten.
+async function appendTurn(ctx, chatId, turn) {
+    const { promptId, userMessage, thinkMessage, assistantMessage, title, titleOverride } = turn;
+    const chatsFolderId = await drive.ensureSubfolder(ctx, CHATS);
+    const { data: fresh } = await readChatFile(ctx, chatsFolderId, chatId);
+
+    const messages = Array.isArray(fresh.messages) ? fresh.messages : [];
+    const repeatIdx = messages.findIndex(m => m.role === 'user' && m.id === promptId);
+    const base = repeatIdx !== -1 ? messages.slice(0, repeatIdx) : messages;
+
+    const nextMessages = [...base, userMessage];
+    if (thinkMessage) nextMessages.push(thinkMessage);
+    nextMessages.push(assistantMessage);
+
+    const finalTitle = titleOverride || fresh.title || title || 'New Chat';
+    const payload = { chatID: chatId, title: finalTitle, messages: nextMessages };
+    const written = await drive.writeJson(ctx, chatsFolderId, `${chatId}.json`, payload);
+    ctx.chats.set(chatId, { data: payload, at: cache.now(), modifiedTime: (written && written.modifiedTime) || null });
     return payload;
 }
 
 async function deleteChat(ctx, chatId) {
-    const rootId = await drive.ensureRoot(ctx);
     const chatsFolderId = await drive.ensureSubfolder(ctx, CHATS);
 
     // 1. remove chat file
@@ -198,50 +324,60 @@ async function deleteChat(ctx, chatId) {
     const libChat = await drive.findChild(ctx, libraryId, chatId, drive.FOLDER_MIME);
     if (libChat) await drive.deleteFolder(ctx, libChat.id);
 
-    // 3. update history.json
-    const history = await loadHistory(ctx);
-    const next = history.filter(h => h.chatId !== chatId);
-    if (next.length !== history.length) await saveHistory(ctx, next);
+    // 3. update history.json (fresh merge)
+    await mergeHistory(ctx, (current) => {
+        const next = current.filter(h => String(h.chatId) !== chatId);
+        if (next.length === current.length) return { next, changed: false };
+        return { next, changed: true };
+    });
 
-    // 4. drop recent memories for this chat
-    const memories = await loadMemories(ctx);
-    const recent = memories.recent.filter(m => m.chatId !== chatId && m.id !== chatId);
-    if (recent.length !== memories.recent.length) {
-        await saveMemories(ctx, { ...memories, recent });
-    }
+    // 4. drop recent memories for this chat (fresh merge)
+    await updateMemories(ctx, (mem) => {
+        const nextRecent = mem.recent.filter(m => m.chatId !== chatId && m.id !== chatId);
+        if (nextRecent.length === mem.recent.length) return { changed: false };
+        mem.recent = nextRecent;
+        return { changed: true };
+    });
 
     // 5. drop cached chat (files expire via TTL)
     ctx.chats.delete(chatId);
-
-    // 6. remove from cached history response
-    if (ctx.history.data) {
-        ctx.history.data = ctx.history.data.filter(h => h.chatId !== chatId);
-    }
     return true;
 }
 
 async function ensureHistoryEntry(ctx, chatId, title) {
-    const history = await loadHistory(ctx);
-    const entry = history.find(h => h.chatId === chatId);
-    if (entry) return entry;
-    const next = [...history, { chatId, title: title || 'New Chat' }];
-    await saveHistory(ctx, next);
-    return next[next.length - 1];
+    const cached = ctx.history.data;
+    if (cached) {
+        const hit = cached.find(h => String(h.chatId) === chatId);
+        if (hit) return hit;
+    }
+    let entry = null;
+    await mergeHistory(ctx, (current) => {
+        const hit = current.find(h => String(h.chatId) === chatId);
+        if (hit) {
+            entry = hit;
+            return { next: current, changed: false };
+        }
+        const added = { chatId, title: title || 'New Chat' };
+        entry = added;
+        return { next: [...current, added], changed: true };
+    });
+    return entry;
 }
 
 async function renameChat(ctx, chatId, newTitle) {
     const title = String(newTitle || '').trim().slice(0, 120) || 'New Chat';
 
-    // history.json
-    const history = await loadHistory(ctx);
-    const exists = history.some(h => h.chatId === chatId);
-    const nextHistory = exists
-        ? history.map(h => h.chatId === chatId ? { ...h, title } : h)
-        : [...history, { chatId, title }];
-    await saveHistory(ctx, nextHistory);
+    // history.json (fresh merge)
+    await mergeHistory(ctx, (current) => {
+        const exists = current.some(h => String(h.chatId) === chatId);
+        const next = exists
+            ? current.map(h => String(h.chatId) === chatId ? { ...h, title } : h)
+            : [...current, { chatId, title }];
+        return { next, changed: true };
+    });
 
-    // chats/<chatId>.json
-    const chat = await loadChat(ctx, chatId);
+    // chats/<chatId>.json (fresh read)
+    const chat = await loadChat(ctx, chatId, { fresh: true });
     chat.title = title;
     await saveChat(ctx, chatId, chat);
     return title;
@@ -271,6 +407,7 @@ module.exports = {
     loadUser,
     saveUser,
     loadMemories,
+    updateMemories,
     saveMemories,
     addMemory,
     removeMemory,
@@ -278,9 +415,11 @@ module.exports = {
     setRecentMemory,
     loadHistory,
     saveHistory,
+    mergeHistory,
     loadChatList,
     loadChat,
     saveChat,
+    appendTurn,
     deleteChat,
     ensureHistoryEntry,
     renameChat,

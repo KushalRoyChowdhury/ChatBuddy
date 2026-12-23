@@ -98,15 +98,15 @@ async function writeMedia(ctx, parentId, name, buffer, mimeType, existingFileId)
     const drive = ctx.drive();
     const media = { mimeType, body: Readable.from([buffer]) };
     if (existingFileId) {
-        await drive.files.update({ fileId: existingFileId, media });
-        return existingFileId;
+        const res = await drive.files.update({ fileId: existingFileId, media, fields: 'id, modifiedTime' });
+        return { id: res.data.id || existingFileId, modifiedTime: res.data.modifiedTime || null };
     }
     const res = await drive.files.create({
         resource: { name, parents: [parentId] },
         media,
-        fields: 'id',
+        fields: 'id, modifiedTime',
     });
-    return res.data.id;
+    return { id: res.data.id, modifiedTime: res.data.modifiedTime || null };
 }
 
 async function writeJson(ctx, parentId, name, obj) {
