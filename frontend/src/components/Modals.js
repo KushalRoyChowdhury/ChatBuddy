@@ -765,7 +765,7 @@ const Modals = React.memo(({
                             <div className="text-center text-gray-500 dark:text-gray-400 text-sm">
                                 AI can make mistakes.
                                 <br />
-                                v3.2.0 (R-261220)
+                                v4.0.0 (R-261223)
                                 <br />
                                 By: Kushal Roy Chowdhury
                             </div>
