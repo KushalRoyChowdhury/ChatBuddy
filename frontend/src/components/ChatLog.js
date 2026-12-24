@@ -6,6 +6,7 @@ import ChatMessage from './ChatMessage';
 const ChatLog = React.memo(({
   messages,
   thinkingProcesses,
+  loadingChat,
   messageImageMap,
   getTextToRender,
   getUserBubbleClass,
@@ -164,6 +165,11 @@ const ChatLog = React.memo(({
         }
         <div className="space-y-4">
           {messages.length === 0 ? (
+            loadingChat ? (
+              <div className="flex items-center justify-center min-h-[50vh]">
+                <div className="h-10 w-10 rounded-full border-4 border-gray-200 dark:border-gray-700 border-t-blue-500 animate-spin" aria-label="Loading chat" role="status" />
+              </div>
+            ) : (
             <div className="text-center py-12 text-gray-500 dark:text-gray-200 bg-white/50 dark:bg-[rgb(50,50,50)]/50 backdrop-blur-sm border border-gray-200 dark:border-gray-700 rounded-3xl shadow-sm max-w-2xl mx-auto">
               <p className="text-lg mb-3">{noChatGreet}</p>
               <div className="flex justify-center gap-4 mt-4">
@@ -179,8 +185,9 @@ const ChatLog = React.memo(({
                   <p className="text-sm text-indigo-700 dark:text-indigo-200">Custom Instruction is active.</p>
                 </div>
               )}
-            </div>
-          ) : (
+              </div>
+              )
+              ) : (
             <AnimatePresence>
               {messages.map((msg) => {
                 const thought = thinkingProcesses.find((t) => t.id === msg.id);

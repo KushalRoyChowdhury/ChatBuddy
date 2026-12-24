@@ -9,6 +9,7 @@ import useMediaQuery from './hooks/useMediaQuery';
 import Login from './components/Login';
 import { buildReplyContent, parseReplyContent } from './replyContext';
 import * as api from './api';
+import { readChatCache, writeChatCache } from './chatCache';
 
 const TEMP_MEMORY_LIMIT_CHARS = 1500 * 4;
 const BACKEND_URL = `${process.env.REACT_APP_BACKEND_URL}`;
@@ -84,6 +85,7 @@ export default function App() {
   const [editingMsg, setEditingMsg] = useState(null);
   const [replyContext, setReplyContext] = useState(null);
   const [showRespondingIndicator, setShowRespondingIndicator] = useState(false);
+  const [isChatLoading, setIsChatLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [isViewingBottom, setIsViewingBottom] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(isDesktop);
@@ -126,6 +128,8 @@ export default function App() {
   const fileImgInputRef = useRef(null);
   const abortControllerRef = useRef(null);
   const loadedChatRef = useRef(null);
+  const inFlightChatRef = useRef(null);
+  const chatLoadSeqRef = useRef(0);
   const userLoadedRef = useRef(false);
   const fileUrlsRef = useRef(new Map());
 
@@ -150,30 +154,7 @@ export default function App() {
   useEffect(() => { sessionStorage.setItem('selectedModel', model); }, [model]);
   useEffect(() => { setIsSidebarOpen(isDesktop); }, [isDesktop]);
 
-  // --- Load a chat lazily when active chat changes ---
-  const loadChatIntoView = useCallback(async (chatId) => {
-    if (!chatId) return;
-    loadedChatRef.current = chatId;
-    try {
-      const chat = await api.loadChat(chatId);
-      if (loadedChatRef.current !== chatId) return; // user switched away
-      const all = Array.isArray(chat.messages) ? chat.messages : [];
-      const visible = all.filter(m => m.role !== 'think');
-      const thinks = all.filter(m => m.role === 'think');
-      setMessages(visible);
-      setThinkingProcesses(prev => ({
-        ...prev,
-        [chatId]: mergeThinkRows(thinks),
-      }));
-      // hydrate attached files
-      hydrateFiles(chatId, visible);
-    } catch (error) {
-      console.error('loadChat failed:', error);
-      setMessages([]);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
+  // hydrate attached files for a set of visible messages
   const hydrateFiles = async (chatId, visibleMessages) => {
     const hasAny = visibleMessages.some(m => Array.isArray(m.hasFile) && m.hasFile.length > 0);
     if (!hasAny) { setMessageImageMap([]); return; }
@@ -208,6 +189,63 @@ export default function App() {
     }
   };
 
+  // paint a chat payload (from cache or server) into the view
+  const applyChatData = useCallback((chatId, chat) => {
+    const all = Array.isArray(chat?.messages) ? chat.messages : [];
+    const visible = all.filter(m => m.role !== 'think');
+    const thinks = all.filter(m => m.role === 'think');
+    setMessages(visible);
+    setThinkingProcesses(prev => ({
+      ...prev,
+      [chatId]: mergeThinkRows(thinks),
+    }));
+    hydrateFiles(chatId, visible);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // --- Load a chat lazily when active chat changes ---
+  const loadChatIntoView = useCallback(async (chatId) => {
+    if (!chatId) return;
+    if (inFlightChatRef.current === chatId) return; // already fetching this one
+    inFlightChatRef.current = chatId;
+    loadedChatRef.current = chatId;
+    const seq = ++chatLoadSeqRef.current; // only the newest load controls the spinner
+
+    // 1) paint the local cache copy instantly when fresh (cache is NOT source of truth)
+    const cached = readChatCache(chatId);
+    if (cached) {
+      setIsChatLoading(false);
+      applyChatData(chatId, cached);
+    } else {
+      // no cached copy → blank + spinner while the server answers
+      setIsChatLoading(true);
+      setMessages([]);
+      setMessageImageMap([]);
+    }
+
+    // 2) always fetch the authoritative copy from the server
+    let data = null;
+    let failed = false;
+    try {
+      data = await api.loadChat(chatId);
+    } catch (error) {
+      failed = true;
+      console.error('loadChat failed:', error);
+    } finally {
+      if (inFlightChatRef.current === chatId) inFlightChatRef.current = null;
+      if (chatLoadSeqRef.current === seq) setIsChatLoading(false);
+    }
+
+    if (loadedChatRef.current !== chatId) return; // user switched away
+    if (data) {
+      writeChatCache(chatId, data); // refresh the 48h cache copy
+      applyChatData(chatId, data);
+    } else if (failed && !cached) {
+      setMessages([]);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [applyChatData]);
+
   const refreshMemories = useCallback(async () => {
     try {
       const { memories: list } = await api.loadMemory();
@@ -223,10 +261,14 @@ export default function App() {
       loadChatIntoView(activeChatId);
     } else if (session) {
       // locally-created new chat (no server copy yet)
+      setIsChatLoading(false);
+      setMessageImageMap([]);
       setMessages(session.chat || []);
     } else if (!session && deepLinkChatId() === activeChatId) {
       loadChatIntoView(activeChatId);
     } else {
+      setIsChatLoading(false);
+      setMessageImageMap([]);
       setMessages([]);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -285,19 +327,8 @@ export default function App() {
 
         if (target) {
           setActiveChatId(target);
-          loadedChatRef.current = target;
-          try {
-            const chat = await api.loadChat(target);
-            const all = Array.isArray(chat.messages) ? chat.messages : [];
-            const visible = all.filter(m => m.role !== 'think');
-            const thinks = all.filter(m => m.role === 'think');
-            setMessages(visible);
-            setThinkingProcesses(prev => ({
-              ...prev,
-              [target]: mergeThinkRows(thinks),
-            }));
-            hydrateFiles(target, visible);
-          } catch (e) { /* chat may not exist yet */ }
+          // cache-first paint + server refresh via the shared loader
+          loadChatIntoView(target);
         }
       } catch (error) {
         console.error('Error during initial data load:', error);
@@ -803,6 +834,8 @@ export default function App() {
     setChatSessions(prev => [{ chatID: newChatId, title: 'New Chat', chat: [] }, ...prev]);
     setMessages([]);
     setMessageImageMap([]);
+    chatLoadSeqRef.current++;
+    setIsChatLoading(false);
     setActiveChatId(newChatId);
     if (!isDesktop) setIsSidebarOpen(false);
   }, [loading, isDesktop]);
@@ -926,6 +959,7 @@ export default function App() {
           editingMsg={editingMsg}
           startEditMessage={startEditMessage}
           thinkingProcesses={thinkingProcesses[activeChatId] || []}
+          loadingChat={isChatLoading}
           messageImageMap={messageImageMap}
           getTextToRender={getTextToRender}
           loading={showRespondingIndicator}

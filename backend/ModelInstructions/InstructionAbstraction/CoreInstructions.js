@@ -10,10 +10,12 @@ return `${mainContext}
 
 ${modelBehaviour}
 
--- Memory --
+# You do NOT have native tools. To use memory actions or web actions, output the given string syntax in chat based on their rules, and system will handle the rest
+
+-- Memory Actions --
 ${memoryBehaviour}
 
-${webAvailable ? `-- Web Tools --
+${webAvailable ? `-- Web Actions --
 ${webInstruction}` : ''}`.trim();
 }
 

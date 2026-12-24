@@ -266,7 +266,7 @@ router.post('/message', requireAuth, async (req, res) => {
 
                 if (!useTools) {
                     // final answer: strip leftover tool tags (search off / round cap), keep the rest
-                    const cleanTail = scan.firstIndex === -1 ? res.tail : res.tail.replace(/\[(search|scrape)[:=][^\]]*\]/g, '');
+                    const cleanTail = scan.firstIndex === -1 ? res.tail : res.tail.replace(/[\[<](search|scrape)[:=][^\]>]*[\]>]/gi, '');
                     parsed = model.parseTags(cleanTail);
                     if (parsed.visible) {
                         write({ type: 'token', content: parsed.visible });

@@ -2,8 +2,9 @@ const config = require('./config');
 const basic = require('../ModelInstructions/InstructionAbstraction/CoreInstructions');
 
 const NL = String.fromCharCode(10);
-const TAG_REGEX = /\[(bio|title|temp)[:=]([^\]]*)\]/g;
-const TOOL_REGEX = /\[(search|scrape)[:=]([^\]]*)\]/g;
+// tags/tools accept any opener/closer mix: [..], <..], [..>, <..>
+const TAG_REGEX = /[\[<](bio|title|temp)[:=]([^\]>]*)[\]>]/gi;
+const TOOL_REGEX = /[\[<](search|scrape)[:=]([^\]>]*)[\]>]/gi;
 
 // builds the system prompt + openai messages from stored chat messages
 // ctx: { user, memories: {user, recent}, profileName, chatId }
@@ -127,7 +128,7 @@ function parseTags(tail) {
     let temp = '';
 
     for (const t of tags) {
-        const name = t[1];
+        const name = String(t[1] || '').toLowerCase();
         const body = t[2].trim();
         if (name === 'temp') {
             let v = body;
@@ -155,28 +156,47 @@ function parseTags(tail) {
     return { visible, tags, added, removed, title, temp };
 }
 
-// streaming hold-back: index of the earliest '[' that might begin a recognized tag.
+// names the hold-back waits for (case-insensitive). Anything else is free text.
+const HOLD_NAMES = ['bio', 'title', 'temp', 'search', 'scrape'];
+
+// could `inner` (text after an opener, no closer seen yet) still become a recognized tag?
+// e.g. '<bi' / '<bio:' → yes; '<th' / '<thinking' / '<3 cats' / '< b' → no (bail early).
+function couldBeRecognizedTag(inner) {
+    const s = String(inner || '');
+    if (!s.length) return true; // bare opener, undecided yet
+    const sep = s.search(/[:=]/);
+    const name = (sep === -1 ? s : s.slice(0, sep)).toLowerCase();
+    if (!/^[a-z]+$/.test(name)) return false; // non-letters: '<3', '< b', '<div'
+    return HOLD_NAMES.some(n => n.startsWith(name));
+}
+
+// streaming hold-back: index of the earliest '['/'<' that might begin a recognized tag.
 // Used to park a trailing piece of streamed text until the tag is decidable.
 function findHoldIndex(buf) {
     const text = String(buf || '');
     let pos = 0;
     while (pos < text.length) {
-        const i = text.indexOf('[', pos);
+        // earliest opener candidate: '[' or '<' (models mix up the two pairs)
+        const iBracket = text.indexOf('[', pos);
+        const iAngle = text.indexOf('<', pos);
+        const i = iBracket === -1 ? iAngle : (iAngle === -1 ? iBracket : Math.min(iBracket, iAngle));
         if (i === -1) return text.length;
         const rest = text.slice(i);
-        // complete tag (recognized or not) ends at ']'
-        const close = rest.indexOf(']');
+        // a complete candidate ends at the first ']' or '>'
+        const cBracket = rest.indexOf(']');
+        const cAngle = rest.indexOf('>');
+        const close = cBracket === -1 ? cAngle : (cAngle === -1 ? cBracket : Math.min(cBracket, cAngle));
         if (close === -1) {
-            // unclosed: is what follows still a possible tag-name start?
-            const inner = rest.slice(1);
-            if (inner.length <= 2000 && (/^[a-zA-Z]{0,10}$/.test(inner) || /^[a-zA-Z]{0,10}[:=]/.test(inner))) return i;
+            // unclosed: hold only while it could still be one of our names,
+            // otherwise (e.g. '<thinking') release it and keep scanning
+            if (couldBeRecognizedTag(rest.slice(1))) return i;
             pos = i + 1;
             continue;
         }
         const head = rest.slice(0, close + 1);
-        if (/^\[(bio|title|temp|search|scrape)[:=]/.test(head)) return i;
-        // not a tag (e.g. a markdown link) — skip past it
-        pos = i + close + 1;
+        if (/^[\[<](bio|title|temp|search|scrape)[:=]/i.test(head)) return i;
+        // not a tag (e.g. a markdown link or <angle> prose) — keep scanning after the opener
+        pos = i + 1;
     }
     return text.length;
 }

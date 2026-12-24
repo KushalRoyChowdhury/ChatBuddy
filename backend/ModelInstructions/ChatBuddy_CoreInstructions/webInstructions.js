@@ -8,6 +8,6 @@ Search whenever topic is time sensitive, fact check, updates, verification of us
 Scraping [scrape: url1, url2, ...max5]
 Use whenever content of specific page is needed. Returns markdown
 
-Web tool rules: NEVER EVER write any prose to chat when using web tools, do your search/scrape when needed, then resppond to user`;
+Web action rules: NEVER EVER write any prose to chat when using web actions, do your search/scrape when needed in closed loop, then resppond to user`;
 
 module.exports = webInstruction.trim();

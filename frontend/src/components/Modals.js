@@ -414,42 +414,42 @@ const Modals = React.memo(({
 
                         <div className="p-6 overflow-y-auto flex-grow space-y-6 custom-scrollbar">
                             <div className='border border-gray-200 dark:border-gray-700 p-3 mt-3 rounded-xl bg-gray-50/50 dark:bg-black/20 space-y-3'>
-                                    <div>
-                                        <label className='block text-xs font-medium text-gray-600 dark:text-gray-300 mb-1'>
-                                            API Key
-                                        </label>
-                                        <input
-                                            type="password"
-                                            value={apiKey}
-                                            onChange={(e) => setApiKey(e.target.value)}
-                                            className={inputClass}
-                                            placeholder="Bearer auth for your endpoint"
-                                        />
-                                    </div>
-                                    <div>
-                                        <label className='block text-xs font-medium text-gray-600 dark:text-gray-300 mb-1'>
-                                            Endpoint URL
-                                        </label>
-                                        <input
-                                            type='url'
-                                            value={customEndpointUrl}
-                                            onChange={(e) => setCustomEndpointUrl(e.target.value)}
-                                            className={inputClass}
-                                            placeholder='https://your-endpoint.example.com/v1'
-                                        />
-                                    </div>
-                                    <div>
-                                        <label className='block text-xs font-medium text-gray-600 dark:text-gray-300 mb-1'>
-                                            Model
-                                        </label>
-                                        <input
-                                            type='text'
-                                            value={customBasicModel}
-                                            onChange={(e) => setCustomBasicModel(e.target.value)}
-                                            className={inputClass}
-                                            placeholder='e.g. gemma-4-31b-it'
-                                        />
-                                    </div>
+                                <div>
+                                    <label className='block text-xs font-medium text-gray-600 dark:text-gray-300 mb-1'>
+                                        API Key
+                                    </label>
+                                    <input
+                                        type="password"
+                                        value={apiKey}
+                                        onChange={(e) => setApiKey(e.target.value)}
+                                        className={inputClass}
+                                        placeholder="Bearer auth for your endpoint"
+                                    />
+                                </div>
+                                <div>
+                                    <label className='block text-xs font-medium text-gray-600 dark:text-gray-300 mb-1'>
+                                        Endpoint URL
+                                    </label>
+                                    <input
+                                        type='url'
+                                        value={customEndpointUrl}
+                                        onChange={(e) => setCustomEndpointUrl(e.target.value)}
+                                        className={inputClass}
+                                        placeholder='https://your-endpoint.example.com/v1'
+                                    />
+                                </div>
+                                <div>
+                                    <label className='block text-xs font-medium text-gray-600 dark:text-gray-300 mb-1'>
+                                        Model
+                                    </label>
+                                    <input
+                                        type='text'
+                                        value={customBasicModel}
+                                        onChange={(e) => setCustomBasicModel(e.target.value)}
+                                        className={inputClass}
+                                        placeholder='e.g. gemma-4-31b-it'
+                                    />
+                                </div>
                             </div>
 
                             <div className='border border-gray-200 dark:border-gray-700 p-3 rounded-xl bg-gray-50/50 dark:bg-black/20 space-y-3'>
@@ -491,7 +491,7 @@ const Modals = React.memo(({
                             </div>
 
                             <div className='border border-gray-200 dark:border-gray-700 p-3 rounded-xl bg-gray-50/50 dark:bg-black/20'>
-                            <button onClick={() => setGlassMode(!glassMode)} className="w-full active:scale-[0.98] transition-all flex items-center justify-between group">
+                                <button onClick={() => setGlassMode(!glassMode)} className="w-full active:scale-[0.98] transition-all flex items-center justify-between group">
                                     <div className="text-left">
                                         <div className="text-sm font-medium text-gray-900 dark:text-white">Advanced Rendering</div>
                                         <div className='text-gray-500 dark:text-gray-400 text-xs mt-1'>
@@ -805,9 +805,9 @@ const Modals = React.memo(({
                             </div>
 
                             <div className="text-center text-gray-500 dark:text-gray-400 text-sm">
-                                AI can make mistakes.
+                                AI can make mistakes. Verify important info.
                                 <br />
-                                v4.0.0 (R-261223)
+                                v4.1.0 (R-261225)
                                 <br />
                                 By: Kushal Roy Chowdhury
                             </div>
