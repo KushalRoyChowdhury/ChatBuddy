@@ -17,6 +17,7 @@ const app = express();
 // --- middleware ---
 app.use(compression({
     level: 9,
+    threshold: 256,
     filter: (req, res) => {
         if (req.path === '/message' || req.path === '/loadChatFiles') return false;
         return compression.filter(req, res);

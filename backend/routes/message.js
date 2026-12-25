@@ -24,6 +24,56 @@ function extFor(fileName, mimeType) {
     return map[mimeType] || 'bin';
 }
 
+// History truncation: keep most recent messages within a character budget
+const HISTORY_CHAR_LIMIT = 29000 * 4;
+const HISTORY_OVERFLOW_TOLERANCE = 0.05; // allow the first user msg to overflow by <= 5%
+const HISTORY_TRUNCATED_MARKER = '<system> history context truncated </system>';
+
+const getTruncatedHistory = (fullHistory, limit) => {
+        const history = Array.isArray(fullHistory) ? fullHistory : [];
+        const overflowLimit = limit * (1 + HISTORY_OVERFLOW_TOLERANCE);
+
+        let truncatedHistory = [];
+        let currentChars = 0;
+        let truncatedAtUser = false;
+
+        for (let i = history.length - 1; i >= 0; i--) {
+                const message = history[i];
+                const messageChars = String(message.content || '').length;
+
+                if (currentChars + messageChars > limit) {
+                        if (message.role === 'user') {
+                                if (currentChars + messageChars <= overflowLimit) {
+                                        // First user message overflows by <= 5% — keep it anyway
+                                        truncatedHistory.unshift(message);
+                                        currentChars += messageChars;
+                                } else {
+                                        // First user message overflows too much — drop it, leave a marker
+                                        truncatedAtUser = true;
+                                }
+                        }
+                        break;
+                }
+
+                truncatedHistory.unshift(message);
+                currentChars += messageChars;
+        }
+
+        // Never let the history start with a non-user message
+        while (truncatedHistory.length > 0 && truncatedHistory[0].role !== 'user') {
+                truncatedHistory.shift();
+        }
+
+        // History was cut at a user message (or got emptied) — signal truncation to the model
+        if (truncatedAtUser) {
+                truncatedHistory.unshift({ role: 'user', content: HISTORY_TRUNCATED_MARKER });
+        } else if (truncatedHistory.length === 0 && history.length > 0) {
+                truncatedHistory.unshift({ role: 'user', content: HISTORY_TRUNCATED_MARKER });
+        }
+
+        return truncatedHistory;
+};
+
 // resolve file buffers for a set of uploadIds (cache -> drive)
 async function loadFileMap(ctx, chatId, uploadIds) {
     const fileMap = {};
@@ -186,7 +236,7 @@ router.post('/message', requireAuth, async (req, res) => {
                 hasFile: Array.isArray(files) && files.length > 0 ? files : null,
             };
 
-            const conversation = [...baseMessages, userMessage];
+            const conversation = [...getTruncatedHistory(baseMessages, HISTORY_CHAR_LIMIT), userMessage];
 
             // resolve file buffers (current + any referenced in history)
             const allIds = new Set();

@@ -16,29 +16,29 @@ import { readChatCache, writeChatCache } from './chatCache';
 const TEMP_MEMORY_LIMIT_CHARS = 1500 * 4;
 // branch caps per turn (mirror of backend config.LIMITS.BRANCH)
 const BRANCH_LIMITS = {
-    EDIT_FREE: 4,
-    EDIT_UNLOCKED: 9,
-    REGEN_FREE: 4,
-    REGEN_UNLOCKED: 29,
+  EDIT_FREE: 4,
+  EDIT_UNLOCKED: 9,
+  REGEN_FREE: 4,
+  REGEN_UNLOCKED: 29,
 };
 const BACKEND_URL = `${process.env.REACT_APP_BACKEND_URL}`;
 
 // one turn can store several think rows (search loop) — merge them into a single thought blob
 const mergeThinkRows = (thinks) => {
-    const merged = [];
-    const index = new Map();
-    for (const t of thinks) {
-        const id = t.forMessage || t.id;
-        const content = t.content || '';
-        if (!index.has(id)) {
-            index.set(id, merged.length);
-            merged.push({ id, content });
-        } else {
-            const entry = merged[index.get(id)];
-            entry.content = entry.content ? entry.content + '\n\n' + content : content;
-        }
+  const merged = [];
+  const index = new Map();
+  for (const t of thinks) {
+    const id = t.forMessage || t.id;
+    const content = t.content || '';
+    if (!index.has(id)) {
+      index.set(id, merged.length);
+      merged.push({ id, content });
+    } else {
+      const entry = merged[index.get(id)];
+      entry.content = entry.content ? entry.content + '\n\n' + content : content;
     }
-    return merged;
+  }
+  return merged;
 };
 
 const getTextToRender = (msg) => {
@@ -164,10 +164,10 @@ export default function App() {
         webSearch,
         tinyfishKey,
         developerMode,
-        }).catch((err) => console.error('saveUser failed:', err));
-        }, 800);
-        return () => clearTimeout(timer);
-        }, [isAuthenticated, userNickname, systemPrompt, apiKey, customEndpointUrl, customBasicModel, webSearch, tinyfishKey, developerMode]);
+      }).catch((err) => console.error('saveUser failed:', err));
+    }, 800);
+    return () => clearTimeout(timer);
+  }, [isAuthenticated, userNickname, systemPrompt, apiKey, customEndpointUrl, customBasicModel, webSearch, tinyfishKey, developerMode]);
 
   useEffect(() => { if (activeChatId) sessionStorage.setItem('activeChatId', activeChatId); }, [activeChatId]);
   useEffect(() => { sessionStorage.setItem('selectedModel', model); }, [model]);
@@ -245,7 +245,7 @@ export default function App() {
     setPageMeta(meta);
     hydrateFiles(viewChatId, visible);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [activeChatId]);
+  }, [activeChatId]);
 
   // paint a chat payload (from cache or server) into the view
   const applyChatData = useCallback((chatId, chat) => {
@@ -256,7 +256,7 @@ export default function App() {
     setActivePagesState(ap);
     refreshView(chatId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [refreshView]);
+  }, [refreshView]);
 
   // --- Load a chat lazily when active chat changes ---
   const loadChatIntoView = useCallback(async (chatId) => {
@@ -736,32 +736,32 @@ export default function App() {
           refreshView();
         },
         error: (errMsg) => { throw new Error(typeof errMsg === 'string' ? errMsg : 'Stream error'); },
-        }, signal);
-        } catch (error) {
-        const text = error.name === 'AbortError'
+      }, signal);
+    } catch (error) {
+      const text = error.name === 'AbortError'
         ? (currentResponse || '') + '\n\n_User cancelled the response._'
         : `❌ ${error.message === 'Failed to fetch' ? 'Network Error. Please check your internet connection.' : error.message}`;
-        // keep the turn on screen with the error bubble so the user sees what happened
-        const idx = allRowsRef.current.findIndex(r => r.id === finalAssistantId);
-        if (idx !== -1) {
+      // keep the turn on screen with the error bubble so the user sees what happened
+      const idx = allRowsRef.current.findIndex(r => r.id === finalAssistantId);
+      if (idx !== -1) {
         const next = allRowsRef.current.slice();
         next[idx] = { ...next[idx], content: JSON.stringify({ action: 'none', target: '', response: text }) };
         allRowsRef.current = next;
-        }
-        refreshView();
-        } finally {
-        if (limitHit) {
-                setPaywall({
-                        kind: limitHit.kind || pageKind,
-                        limit: limitHit.limit,
-                        unlocked: limitHit.unlocked !== undefined ? limitHit.unlocked : hasStarred,
-                });
-        }
-        setLoading(false);
-        setShowRespondingIndicator(false);
-        abortControllerRef.current = null;
-        }
-        };
+      }
+      refreshView();
+    } finally {
+      if (limitHit) {
+        setPaywall({
+          kind: limitHit.kind || pageKind,
+          limit: limitHit.limit,
+          unlocked: limitHit.unlocked !== undefined ? limitHit.unlocked : hasStarred,
+        });
+      }
+      setLoading(false);
+      setShowRespondingIndicator(false);
+      abortControllerRef.current = null;
+    }
+  };
 
   // --- Greetings ---
   let userName = '';
@@ -808,7 +808,7 @@ export default function App() {
     if (!turnId) return;
     // the prompt being regenerated (same turn can hold several prompts via edits)
     const userRow = rows.find(r => r.role === 'user' && r.turnId === turnId && r.page === msg.page)
-        || rows.find(r => r.role === 'user' && r.turnId === turnId);
+      || rows.find(r => r.role === 'user' && r.turnId === turnId);
     if (!userRow) return;
     setModel(userRow.model || model);
     // append a new page to the same turn — nothing is nuked
@@ -1038,7 +1038,7 @@ export default function App() {
           isSidebarOpen={isSidebarOpen}
         />
         <input type="file" ref={fileInputRef} onChange={handleFileSelected} accept="application/json" className="hidden" />
-        <input type="file" ref={memoryFileInputRef} onChange={() => {}} accept="application/json" className="hidden" />
+        <input type="file" ref={memoryFileInputRef} onChange={() => { }} accept="application/json" className="hidden" />
 
         <Modals
           userProfile={userProfile}
@@ -1096,8 +1096,8 @@ export default function App() {
           setSystemPrompt={setSystemPrompt}
           handleImportAppDataClick={() => alert('App data import has moved — chats are now split on Google Drive.')}
           showImportAppDataConfirm={false}
-          setShowImportAppDataConfirm={() => {}}
-          confirmImportAppData={() => {}}
+          setShowImportAppDataConfirm={() => { }}
+          confirmImportAppData={() => { }}
           isAuthenticated={isAuthenticated}
           handleLogin={handleLogin}
           handleLogout={handleLogout}

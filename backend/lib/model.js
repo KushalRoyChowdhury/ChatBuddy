@@ -95,6 +95,12 @@ function buildOpenAIMessages(chatMessages, ctx) {
             sourceRefs.push(msg);
             continue;
         }
+        if (String(msg.content || '').trim() === '<system> history context truncated </system>') {
+                // history truncation marker: pass through raw, no <user> wrapper or metadata
+                openAIMessages.push({ role: 'user', content: String(msg.content || '').trim() });
+                sourceRefs.push(msg);
+                continue;
+        }
         userTurnCount++;
         const isLastUser = i === lastUserIndex;
         let timeMetadata = '';

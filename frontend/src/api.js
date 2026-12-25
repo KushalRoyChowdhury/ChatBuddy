@@ -1,9 +1,9 @@
 import pako from 'pako';
 
 const BASE = process.env.REACT_APP_BACKEND_URL;
-const GZIP_MIN_BYTES = 1024;
+const GZIP_MIN_BYTES = 256;
 
-// gzip JSON string bodies (>= 1KB) so the browser sends compressed requests directly
+// gzip JSON string bodies (>= 256B) so the browser sends compressed requests directly
 function encodeBody(options) {
     if (typeof options.body !== 'string' || options.body.length < GZIP_MIN_BYTES) return options;
     const headers = { ...(options.headers || {}) };
