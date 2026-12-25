@@ -25,6 +25,11 @@ function buildOpenAIMessages(chatMessages, ctx) {
         const customInstruction = (user.cInstruction || '').trim();
         if (customInstruction) { devParts.push(customInstruction); devParts.push(''); }
         if (webAvailable) devParts.push(webInstruction);
+        // recent memories (other chats only, low priority)
+        const recentOtherDev = memories.recent.filter(m => (m.chatId || m.id) !== chatId);
+        if (recentOtherDev.length > 0) {
+                devParts.push('', '-- Recent Chats (Low Priority) --', '- ' + recentOtherDev.map(m => m.content).join(NL + '- '));
+        }
         devParts.push('</system>')
         systemContent = devParts.join(NL);
     } else {

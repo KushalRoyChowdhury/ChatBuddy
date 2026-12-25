@@ -752,13 +752,15 @@ const Modals = React.memo(({
                                     <textarea
                                         value={systemPrompt}
                                         onChange={(e) => setSystemPrompt(e.target.value)}
-                                        maxLength="400"
+                                        maxLength={developerMode ? undefined : 400}
                                         className={`${inputClass} h-40 font-mono text-sm resize-none py-3`}
                                         placeholder="Enter custom instructions for the AI..."
                                     />
-                                    <div className="absolute bottom-3 right-3 text-xs text-gray-400">
-                                        {systemPrompt.length} / 400
-                                    </div>
+                                    {!developerMode && (
+                                        <div className="absolute bottom-3 right-3 text-xs text-gray-400">
+                                            {systemPrompt.length} / 400
+                                        </div>
+                                    )}
                                     {systemPrompt && (
                                         <button
                                             onClick={() => setSystemPrompt('')}
