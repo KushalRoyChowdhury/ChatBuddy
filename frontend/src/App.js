@@ -137,7 +137,7 @@ export default function App() {
   const [showNotAvailablePopup, setShowNotAvailablePopup] = useState(false);
   const [showPersonalization, setShowPersonalization] = useState(false);
   const [isCheckingLogin, setIsCheckingLogin] = useState(true);
-  const [glassMode, setGlassMode] = useState(false);
+  const [glassMode, setGlassMode] = useState(() => localStorage.getItem('glassMode') === '1');
 
   // Refs
   const chatEndRef = useRef(null);
@@ -169,6 +169,7 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [isAuthenticated, userNickname, systemPrompt, apiKey, customEndpointUrl, customBasicModel, webSearch, tinyfishKey, developerMode]);
 
+  useEffect(() => { localStorage.setItem('glassMode', glassMode ? '1' : '0'); }, [glassMode]);
   useEffect(() => { if (activeChatId) sessionStorage.setItem('activeChatId', activeChatId); }, [activeChatId]);
   useEffect(() => { sessionStorage.setItem('selectedModel', model); }, [model]);
   useEffect(() => { setIsSidebarOpen(isDesktop); }, [isDesktop]);
