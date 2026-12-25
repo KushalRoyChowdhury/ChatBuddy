@@ -23,7 +23,7 @@ function extFor(fileName, mimeType) {
 router.get('/loadUser', requireAuth, async (req, res) => {
     try {
         const user = await stores.loadUser(req.ctx);
-        res.json(user);
+        res.json({ ...user, githubRepos: config.GITHUB_REPOS });
     } catch (error) {
         console.error('loadUser error:', error);
         res.status(500).json({ error: 'Failed to load user' });
@@ -38,6 +38,32 @@ router.post('/saveUser', requireAuth, async (req, res) => {
         console.error('saveUser error:', error);
         res.status(500).json({ error: 'Failed to save user' });
     }
+});
+
+// --- star unlock: one-way, flips hasStarred in user.json ---
+router.post('/starUnlock', requireAuth, async (req, res) => {
+        try {
+                const user = await stores.setStarred(req.ctx);
+                res.json({ hasStarred: user.hasStarred === true });
+        } catch (error) {
+                console.error('starUnlock error:', error);
+                res.status(500).json({ error: 'Failed to unlock' });
+        }
+});
+
+// --- branch switcher: persist active page per turn ---
+router.post('/setActivePage', requireAuth, async (req, res) => {
+        try {
+                const chatId = String(req.query.chatId || (req.body && req.body.chatId) || '');
+                const activePages = req.body && req.body.activePages;
+                if (!chatId) return res.status(400).json({ error: 'chatId required' });
+                if (!activePages || typeof activePages !== 'object') return res.status(400).json({ error: 'activePages required' });
+                const chat = await stores.setActivePages(req.ctx, chatId, activePages);
+                res.json({ activePages: chat.activePages || {} });
+        } catch (error) {
+                console.error('setActivePage error:', error);
+                res.status(500).json({ error: 'Failed to save active page' });
+        }
 });
 
 // --- chat list ---
@@ -58,7 +84,7 @@ router.get('/loadChat', requireAuth, async (req, res) => {
         if (!chatId) return res.status(400).json({ error: 'chatId required' });
         const chat = await stores.loadChat(req.ctx, chatId);
         // tool scaffolding (system results + the tool-call assistant rows) never reaches the UI
-        res.json({ ...chat, messages: model.filterVisibleMessages(chat.messages) });
+        res.json({ ...chat, messages: model.filterVisibleMessages(chat.messages), activePages: chat.activePages || {} });
     } catch (error) {
         console.error('loadChat error:', error);
         res.status(500).json({ error: 'Failed to load chat' });

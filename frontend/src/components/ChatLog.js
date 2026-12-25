@@ -22,6 +22,8 @@ const ChatLog = React.memo(({
   regenerateResponse,
   editingMsg,
   startEditMessage,
+  pageMeta,
+  switchPage,
   fileImgs,
   fileDocs,
   loadingFinished,
@@ -205,6 +207,8 @@ const ChatLog = React.memo(({
                     regenerateResponse={regenerateResponse}
                     editingMsg={editingMsg}
                     startEditMessage={startEditMessage}
+                    pageInfo={msg.turnId ? pageMeta?.[msg.turnId] : null}
+                    switchPage={switchPage}
                     modelUsed={modelUsed}
                     lastBubble={lastBubble}
                   />

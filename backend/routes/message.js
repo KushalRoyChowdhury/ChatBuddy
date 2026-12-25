@@ -6,6 +6,7 @@ const stores = require('../lib/stores');
 const cache = require('../lib/cache');
 const model = require('../lib/model');
 const search = require('../lib/search');
+const chatTree = require('../lib/chatTree');
 const { requireAuth, fetchProfile } = require('../lib/auth');
 
 const router = express.Router();
@@ -96,7 +97,7 @@ function attachFilesToOpenAIMessages(openAIMessages, sourceRefs, fileMap) {
 
 router.post('/message', requireAuth, async (req, res) => {
     const chatId = String(req.query.chatId || (req.body && req.body.chatId) || '');
-    const { message, promptId, files, model: modelChoice, modelIndex, zoneInfo } = req.body || {};
+    const { message, promptId, files, model: modelChoice, modelIndex, zoneInfo, turnId: reqTurnId, pageKind } = req.body || {};
 
     if (!chatId) return res.status(400).json({ error: 'chatId required' });
     if (!message || !String(message).trim()) return res.status(400).json({ error: 'message required' });
@@ -126,17 +127,56 @@ router.post('/message', requireAuth, async (req, res) => {
                 profileName = ctx.profile.data.name || '';
             } catch (e) { /* profile optional */ }
 
-            // edit/regenerate: repeat promptId -> nuke from that point
-            const repeatIdx = chat.messages.findIndex(m => m.role === 'user' && m.id === promptId);
-            let baseMessages;
-            if (repeatIdx !== -1) {
-                baseMessages = chat.messages.slice(0, repeatIdx);
-            } else {
-                baseMessages = [...chat.messages];
+            // --- branch tree: nothing is ever sliced; edit/regen appends a new page ---
+            const rows = Array.isArray(chat.messages) ? chat.messages : [];
+            const activePages = (req.body && req.body.activePages && typeof req.body.activePages === 'object')
+                ? { ...(chat.activePages || {}), ...req.body.activePages }
+                : (chat.activePages || {});
+
+            const wantsBranch = pageKind === 'edit' || pageKind === 'regen';
+            const turnId = String(reqTurnId || promptId || '');
+            const turnUser = wantsBranch ? rows.find(r => r.role === 'user' && r.turnId === turnId) : null;
+            const isBranch = !!(wantsBranch && turnUser);
+
+            const reqPgroup = (req.body && req.body.pgroup !== undefined && req.body.pgroup !== null) ? Number(req.body.pgroup) : null;
+            if (isBranch) {
+                // regens are capped per prompt group; edits across the whole turn
+                const counts = chatTree.pageCounts(rows, turnId, pageKind === 'regen' ? reqPgroup : null);
+                const unlocked = user.hasStarred === true;
+                const B = config.LIMITS.BRANCH;
+                const limit = pageKind === 'edit'
+                    ? (unlocked ? B.EDIT_UNLOCKED : B.EDIT_FREE)
+                    : (unlocked ? B.REGEN_UNLOCKED : B.REGEN_FREE);
+                const used = pageKind === 'edit' ? counts.edits : counts.regens;
+                if (used >= limit) {
+                    write({ type: 'limit', content: { kind: pageKind, limit, unlocked } });
+                    res.write('data: [DONE]\n\n');
+                    res.end();
+                    finished = true;
+                    return;
+                }
             }
 
+            // base history: the chain from the root down to the parent page
+            let parent = null;
+            if (isBranch) {
+                parent = turnUser.parent || null;
+            } else {
+                const { path } = chatTree.activePath(rows, activePages);
+                const last = [...path].reverse().find(r => r && r.turnId && r.page);
+                parent = last ? chatTree.pageKey(last.turnId, last.page) : null;
+            }
+            const baseMessages = parent ? chatTree.chainFromPage(rows, parent) : [];
+
+            const page = isBranch ? chatTree.nextPage(rows, turnId) : 1;
+
             const userMessage = {
-                id: promptId,
+                id: chatTree.userIdFor(turnId, page),
+                turnId,
+                page,
+                parent,
+                kind: isBranch ? pageKind : 'new',
+                pgroup: (isBranch && pageKind === 'regen' && reqPgroup) ? reqPgroup : page,
                 role: 'user',
                 content: String(message),
                 model: modelChoice || '',
@@ -282,12 +322,13 @@ router.post('/message', requireAuth, async (req, res) => {
                 fullResponse += res.roundText;
 
                 if (res.roundThought) {
-                    loopMessages.push({ id: crypto.randomUUID(), role: 'think', content: res.roundThought, model: modelChoice || selectedModel, forMessage: null });
+                    loopMessages.push({ id: crypto.randomUUID(), turnId, page, role: 'think', content: res.roundThought, model: modelChoice || selectedModel, forMessage: null });
                 }
 
                 const tagText = scan.calls.map(c => '[' + c.name + ': ' + c.raw + ']').join(' ');
                 const toolAssistant = {
                     id: crypto.randomUUID(),
+                    turnId, page,
                     role: 'assistant',
                     content: (roundVisible ? roundVisible + NL : '') + tagText,
                     model: modelChoice || selectedModel,
@@ -308,7 +349,7 @@ router.post('/message', requireAuth, async (req, res) => {
                 let block = results.join(NL);
                 if (toolRounds >= S.MAX_ROUNDS) block += NL + S.EXHAUSTED_NOTE;
 
-                loopMessages.push({ id: crypto.randomUUID(), role: 'system', content: block, model: modelChoice || selectedModel });
+                loopMessages.push({ id: crypto.randomUUID(), turnId, page, role: 'system', content: block, model: modelChoice || selectedModel });
                 openAIMessages.push({ role: 'user', content: '<user> ' + block + ' </user>' });
             }
 
@@ -322,12 +363,12 @@ router.post('/message', requireAuth, async (req, res) => {
                     return { changed: result.changed };
             });
 
-            // build assistant message
-            const assistantId = crypto.randomUUID();
+            // build assistant message — page-scoped id (turnId::page-N::a)
+            const assistantId = chatTree.assistantIdFor(turnId, page);
 
             // every think row of this turn points at the final answer (frontend groups by it)
             if (lastRoundThought) {
-                    loopMessages.push({ id: crypto.randomUUID(), role: 'think', content: lastRoundThought, model: modelChoice || selectedModel, forMessage: assistantId });
+                    loopMessages.push({ id: crypto.randomUUID(), turnId, page, role: 'think', content: lastRoundThought, model: modelChoice || selectedModel, forMessage: assistantId });
             }
             for (const m of loopMessages) {
                     if (m.role === 'think' && !m.forMessage) m.forMessage = assistantId;
@@ -338,6 +379,7 @@ router.post('/message', requireAuth, async (req, res) => {
 
             const assistantMessage = {
                 id: assistantId,
+                turnId, page,
                 role: 'assistant',
                 content: JSON.stringify({
                     action: payloads[0]?.action || 'none',
@@ -351,28 +393,28 @@ router.post('/message', requireAuth, async (req, res) => {
 
             // loop rows already carry the think blocks for this turn
             const thinkMessage = loopMessages.length === 0 && fullThought
-                ? { id: crypto.randomUUID(), role: 'think', content: fullThought, model: modelChoice || selectedModel, forMessage: assistantId }
+                ? { id: crypto.randomUUID(), turnId, page, role: 'think', content: fullThought, model: modelChoice || selectedModel, forMessage: assistantId }
                 : null;
 
             const nextTitle = parsed.title ? String(parsed.title).slice(0, 120) : (chat.title || 'New Chat');
 
-            // PERSIST BEFORE DONE (delta write: fresh read + append/truncate by promptId)
+            // PERSIST BEFORE DONE (delta write: fresh read + append the new page; never slices)
             await stores.ensureHistoryEntry(ctx, chatId, nextTitle);
             await stores.appendTurn(ctx, chatId, {
-                promptId,
                 userMessage,
                 thinkMessage,
                 assistantMessage,
                 loopMessages,
                 title: nextTitle,
                 titleOverride: parsed.title ? String(parsed.title).slice(0, 120) : null,
+                activePages: { ...activePages, [turnId]: page },
             });
 
             // send helper payloads then done
             for (const payload of payloads) {
                 write({ type: 'helper', content: JSON.stringify(payload) });
             }
-            write({ type: 'done', content: { assistantId, title: nextTitle, content: assistantMessage.content, model: assistantMessage.model, memoryStatus } });
+            write({ type: 'done', content: { assistantId, title: nextTitle, content: assistantMessage.content, model: assistantMessage.model, memoryStatus, turnId, page, parent, kind: userMessage.kind, userId: userMessage.id, activePages: { ...activePages, [turnId]: page } } });
             res.write('data: [DONE]\n\n');
             res.end();
             finished = true;

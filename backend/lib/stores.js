@@ -1,6 +1,7 @@
 const config = require('./config');
 const drive = require('./drive');
 const cache = require('./cache');
+const chatTree = require('./chatTree');
 
 // directory names
 const CHATS = 'chats';
@@ -23,7 +24,7 @@ function recentDateString(d = new Date()) {
 }
 
 // --- user.json ---
-const DEFAULT_USER = { nickname: '', cInstruction: '', key: '', baseUrl: '', model: '', webSearch: false, tinyfishKey: '' };
+const DEFAULT_USER = { nickname: '', cInstruction: '', key: '', baseUrl: '', model: '', webSearch: false, tinyfishKey: '', hasStarred: false };
 
 async function loadUser(ctx) {
     if (ctx.user.data && cache.now() - ctx.user.at < config.TTL.CTX_IDLE) return ctx.user.data;
@@ -38,6 +39,16 @@ async function loadUser(ctx) {
     return user;
 }
 
+// One-way unlock: once true it never goes back to false.
+async function setStarred(ctx) {
+    const rootId = await drive.ensureRoot(ctx);
+    const current = await loadUser(ctx);
+    const clean = { ...DEFAULT_USER, ...current, hasStarred: true };
+    await drive.writeJson(ctx, rootId, 'user.json', clean);
+    ctx.user = { data: clean, at: cache.now() };
+    return clean;
+}
+
 async function saveUser(ctx, user) {
     const rootId = await drive.ensureRoot(ctx);
     const clean = {
@@ -48,8 +59,10 @@ async function saveUser(ctx, user) {
         model: user.model || '',
         webSearch: user.webSearch === true,
         tinyfishKey: String(user.tinyfishKey || '').trim(),
+        // unlock flag is backend-owned: never let a settings save clear it
+        hasStarred: !!(await loadUser(ctx)).hasStarred || user.hasStarred === true,
         };
-    await drive.writeJson(ctx, rootId, 'user.json', clean);
+        await drive.writeJson(ctx, rootId, 'user.json', clean);
     ctx.user = { data: clean, at: cache.now() };
     return clean;
 }
@@ -246,6 +259,11 @@ async function loadChatList(ctx) {
     return list;
 }
 
+// --- activePages is cache-only ---
+// The branch switcher is not important enough to sync live to drive. It mutates
+// ctx.chats in memory; the next real chat write (appendTurn/saveChat/rename)
+// reads it from cache and persists it alongside the mutation. No timer, no flush.
+
 // --- chats/<chatId>.json : {chatID, title, messages:[...]} ---
 
 async function readChatFile(ctx, chatsFolderId, chatId) {
@@ -280,30 +298,39 @@ async function loadChat(ctx, chatId, opts = {}) {
     }
 
     const { data, modifiedTime } = await readChatFile(ctx, chatsFolderId, chatId);
-    ctx.chats.set(chatId, { data, at: cache.now(), modifiedTime });
-    return data;
+    const normalized = chatTree.normalizeChat(data);
+    ctx.chats.set(chatId, { data: normalized, at: cache.now(), modifiedTime });
+    return normalized;
 }
 
 async function saveChat(ctx, chatId, chat) {
+    // cache holds the latest activePages (branch switcher never writes to drive)
+    const cachedActive = ctx.chats.get(chatId)?.data?.activePages;
     const chatsFolderId = await drive.ensureSubfolder(ctx, CHATS);
-    const payload = { chatID: chatId, title: chat.title || 'New Chat', messages: chat.messages || [] };
+    const normalized = chatTree.normalizeChat({ ...chat, chatID: chatId });
+    const payload = {
+        chatID: chatId,
+        title: normalized.title || 'New Chat',
+        messages: normalized.messages || [],
+        activePages: { ...(normalized.activePages || {}), ...(cachedActive || {}) },
+    };
     const written = await drive.writeJson(ctx, chatsFolderId, `${chatId}.json`, payload);
     ctx.chats.set(chatId, { data: payload, at: cache.now(), modifiedTime: (written && written.modifiedTime) || null });
     return payload;
 }
 
-// Delta write: re-reads the chat fresh, then appends (or truncates from the repeated
-// promptId for edit/regenerate) so a parallel device's turns aren't overwritten.
+// Delta write: re-reads the chat fresh, then APPENDS a new page (branch variant).
+// The flat `messages` array is append-only — nothing is ever sliced, so every
+// edit/regen variant survives and the UI can walk the tree.
 async function appendTurn(ctx, chatId, turn) {
-    const { promptId, userMessage, thinkMessage, assistantMessage, title, titleOverride, loopMessages } = turn;
+    const { userMessage, thinkMessage, assistantMessage, title, titleOverride, loopMessages, activePages } = turn;
+    const cachedActive = ctx.chats.get(chatId)?.data?.activePages;
     const chatsFolderId = await drive.ensureSubfolder(ctx, CHATS);
     const { data: fresh } = await readChatFile(ctx, chatsFolderId, chatId);
+    const chat = chatTree.normalizeChat(fresh);
 
-    const messages = Array.isArray(fresh.messages) ? fresh.messages : [];
-    const repeatIdx = messages.findIndex(m => m.role === 'user' && m.id === promptId);
-    const base = repeatIdx !== -1 ? messages.slice(0, repeatIdx) : messages;
-
-    const nextMessages = [...base, userMessage];
+    const nextMessages = Array.isArray(chat.messages) ? [...chat.messages] : [];
+    nextMessages.push(userMessage);
     if (Array.isArray(loopMessages) && loopMessages.length > 0) {
         // full agentic loop verbatim: think / assistant(tool) / system(result) ... then final assistant
         for (const m of loopMessages) if (m) nextMessages.push(m);
@@ -312,10 +339,36 @@ async function appendTurn(ctx, chatId, turn) {
     }
     nextMessages.push(assistantMessage);
 
+    const nextActive = { ...chat.activePages, ...(cachedActive || {}) };
+    if (activePages && typeof activePages === 'object') {
+        for (const k of Object.keys(activePages)) nextActive[k] = activePages[k];
+    }
+    if (userMessage && userMessage.turnId) {
+        nextActive[userMessage.turnId] = userMessage.page || nextActive[userMessage.turnId] || 1;
+    }
+
     const finalTitle = titleOverride || fresh.title || title || 'New Chat';
-    const payload = { chatID: chatId, title: finalTitle, messages: nextMessages };
+    const payload = { chatID: chatId, title: finalTitle, messages: nextMessages, activePages: nextActive };
     const written = await drive.writeJson(ctx, chatsFolderId, `${chatId}.json`, payload);
     ctx.chats.set(chatId, { data: payload, at: cache.now(), modifiedTime: (written && written.modifiedTime) || null });
+    return payload;
+}
+
+// Branch switcher: cache-only, no drive write at all. Persisted later by the
+// next real chat mutation (appendTurn/saveChat/renameChat) reading the cache.
+async function setActivePages(ctx, chatId, activePages) {
+    let cached = ctx.chats.get(chatId);
+    if (!cached) {
+        // cold chat (never loaded in this session) — one-time load into cache
+        await loadChat(ctx, chatId);
+        cached = ctx.chats.get(chatId) || { data: { chatID: chatId, title: 'New Chat', messages: [], activePages: {} }, at: cache.now(), modifiedTime: null };
+        ctx.chats.set(chatId, cached);
+    }
+    const base = cached.data || { chatID: chatId, title: 'New Chat', messages: [], activePages: {} };
+    const merged = { ...(base.activePages || {}), ...(activePages || {}) };
+    const payload = { ...base, chatID: chatId, activePages: merged };
+    cached.data = payload;
+    cached.at = cache.now();
     return payload;
 }
 
@@ -413,6 +466,7 @@ module.exports = {
     recentDateString,
     loadUser,
     saveUser,
+    setStarred,
     loadMemories,
     updateMemories,
     saveMemories,
@@ -427,6 +481,7 @@ module.exports = {
     loadChat,
     saveChat,
     appendTurn,
+    setActivePages,
     deleteChat,
     ensureHistoryEntry,
     renameChat,

@@ -4,14 +4,23 @@ import Header from './components/Header';
 import ChatLog from './components/ChatLog';
 import MessageInput from './components/MessageInput';
 import Modals from './components/Modals';
+import PaywallModal from './components/PaywallModal';
 import Sidebar from './components/Sidebar';
 import useMediaQuery from './hooks/useMediaQuery';
 import Login from './components/Login';
 import { buildReplyContent, parseReplyContent } from './replyContext';
+import * as chatTree from './chatTree';
 import * as api from './api';
 import { readChatCache, writeChatCache } from './chatCache';
 
 const TEMP_MEMORY_LIMIT_CHARS = 1500 * 4;
+// branch caps per turn (mirror of backend config.LIMITS.BRANCH)
+const BRANCH_LIMITS = {
+    EDIT_FREE: 4,
+    EDIT_UNLOCKED: 9,
+    REGEN_FREE: 4,
+    REGEN_UNLOCKED: 29,
+};
 const BACKEND_URL = `${process.env.REACT_APP_BACKEND_URL}`;
 
 // one turn can store several think rows (search loop) — merge them into a single thought blob
@@ -71,6 +80,14 @@ export default function App() {
   const [chatSessions, setChatSessions] = useState(readHistoryCache);
   const [activeChatId, setActiveChatId] = useState(() => sessionStorage.getItem('activeChatId') || crypto.randomUUID());
   const [messages, setMessages] = useState([]);
+  // branch tree: full append-only row list + active page per turn + page meta
+  const allRowsRef = useRef([]);
+  const [, setActivePagesState] = useState({});
+  const activePagesRef = useRef({});
+  const [pageMeta, setPageMeta] = useState({});
+  const [hasStarred, setHasStarred] = useState(false);
+  const [githubRepos, setGithubRepos] = useState([]);
+  const [paywall, setPaywall] = useState(null);
   const [input, setInput] = useState('');
   const [model, setModel] = useState(() => sessionStorage.getItem('selectedModel') || 'gemma-3-27b-it');
   const [systemPrompt, setSystemPrompt] = useState('');
@@ -189,19 +206,55 @@ export default function App() {
     }
   };
 
-  // paint a chat payload (from cache or server) into the view
-  const applyChatData = useCallback((chatId, chat) => {
-    const all = Array.isArray(chat?.messages) ? chat.messages : [];
-    const visible = all.filter(m => m.role !== 'think');
-    const thinks = all.filter(m => m.role === 'think');
+  // walk the active path and paint it (rows stay append-only in allRowsRef)
+  const refreshView = useCallback((chatIdArg) => {
+    const viewChatId = chatIdArg || activeChatId;
+    const rows = allRowsRef.current;
+    const ap = activePagesRef.current || {};
+    const { path, tree } = chatTree.activePath(rows, ap);
+    const visible = path.filter(m => m.role !== 'think');
+    const thinks = path.filter(m => m.role === 'think');
     setMessages(visible);
     setThinkingProcesses(prev => ({
       ...prev,
-      [chatId]: mergeThinkRows(thinks),
+      [viewChatId]: mergeThinkRows(thinks),
     }));
-    hydrateFiles(chatId, visible);
+    const meta = {};
+    for (const [turnId, pages] of tree.turnPages.entries()) {
+      // prompt groups: regens share their prompt's group, each edit is its own
+      const groups = [];
+      const byGroup = new Map();
+      for (const p of pages) {
+        const u = p.rows.find(r => r.role === 'user');
+        const pg = chatTree.pgroupOf(u);
+        if (!byGroup.has(pg)) {
+          const g = { pgroup: pg, pages: [] };
+          byGroup.set(pg, g);
+          groups.push(g);
+        }
+        byGroup.get(pg).pages.push(p.page);
+      }
+      meta[turnId] = {
+        count: pages.length,
+        active: Number(ap[turnId]) || 1,
+        groups,
+      };
+    }
+    setPageMeta(meta);
+    hydrateFiles(viewChatId, visible);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    }, [activeChatId]);
+
+  // paint a chat payload (from cache or server) into the view
+  const applyChatData = useCallback((chatId, chat) => {
+    const norm = chatTree.normalizeChat(chat || {});
+    allRowsRef.current = Array.isArray(norm.messages) ? norm.messages : [];
+    const ap = (norm.activePages && typeof norm.activePages === 'object') ? norm.activePages : {};
+    activePagesRef.current = ap;
+    setActivePagesState(ap);
+    refreshView(chatId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [refreshView]);
 
   // --- Load a chat lazily when active chat changes ---
   const loadChatIntoView = useCallback(async (chatId) => {
@@ -315,6 +368,8 @@ export default function App() {
         setCustomBasicModel(user.model || '');
         setWebSearch(user.webSearch === true);
         setTinyfishKey(user.tinyfishKey || '');
+        setHasStarred(user.hasStarred === true);
+        setGithubRepos(Array.isArray(user.githubRepos) ? user.githubRepos : []);
         setMemories((memory.memories || []).map(m => m.content));
         userLoadedRef.current = true;
 
@@ -492,16 +547,47 @@ export default function App() {
       : _input;
 
     const currentChatId = overrides?.chatId ?? activeChatId;
-    let promptId = overrides?.promptId;
-    let baseMessages = overrides?.messages ?? messages;
+    const rows = allRowsRef.current;
+    const isBranch = overrides?.pageKind === 'edit' || overrides?.pageKind === 'regen' || !!editingMsg;
 
-    if (editingMsg) {
-      promptId = editingMsg.id;
-      const eIdx = baseMessages.findIndex(m => m.id === editingMsg.id);
-      if (eIdx !== -1) baseMessages = baseMessages.slice(0, eIdx);
-      setEditingMsg(null);
+    let turnId = overrides?.turnId || null;
+    let pageKind = 'new';
+    let parentPage = null;
+    let pgroup = null;
+
+    if (isBranch) {
+      if (!turnId && editingMsg) turnId = editingMsg.turnId;
+      // the page we branch from: edited prompt's page, or the regenerated reply's page
+      const srcPage = (editingMsg && editingMsg.page) || Number(overrides?.page) || null;
+      const userRow = rows.find(r => r.role === 'user' && r.turnId === turnId && (!srcPage || r.page === srcPage))
+        || rows.find(r => r.role === 'user' && r.turnId === turnId);
+      if (!userRow) { setEditingMsg(null); return; }
+      pageKind = overrides?.pageKind || 'edit';
+      parentPage = userRow.parent || null;
+      // regens join the prompt's group; edits start a new group (= own page)
+      pgroup = pageKind === 'regen' ? chatTree.pgroupOf(userRow) : null;
+      // limit pre-check (backend enforces too); regen cap is per prompt group
+      const counts = chatTree.pageCounts(rows, turnId, pgroup);
+      const lim = pageKind === 'edit'
+        ? (hasStarred ? BRANCH_LIMITS.EDIT_UNLOCKED : BRANCH_LIMITS.EDIT_FREE)
+        : (hasStarred ? BRANCH_LIMITS.REGEN_UNLOCKED : BRANCH_LIMITS.REGEN_FREE);
+      const used = pageKind === 'edit' ? counts.edits : counts.regens;
+      if (used >= lim) {
+        setEditingMsg(null);
+        setPaywall({ kind: pageKind, limit: lim, unlocked: hasStarred });
+        return;
+      }
+    } else {
+      turnId = crypto.randomUUID();
+      const ap = activePagesRef.current || {};
+      const { path } = chatTree.activePath(rows, ap);
+      const last = [...path].reverse().find(r => r && r.turnId && r.page);
+      parentPage = last ? chatTree.pageKey(last.turnId, last.page) : null;
     }
-    if (!promptId) promptId = crypto.randomUUID();
+
+    const page = chatTree.nextPage(rows, turnId);
+    const promptId = chatTree.userIdFor(turnId, page);
+    if (editingMsg) setEditingMsg(null);
 
     if (loading && abortControllerRef.current) abortControllerRef.current.abort();
     abortControllerRef.current = new AbortController();
@@ -514,6 +600,11 @@ export default function App() {
 
     const userMessage = {
       id: promptId,
+      turnId,
+      page,
+      parent: parentPage,
+      kind: pageKind,
+      pgroup: pgroup || page,
       role: 'user',
       content: _content,
       model: model,
@@ -533,8 +624,11 @@ export default function App() {
     });
 
     const assistantPlaceholderId = 'pending-' + crypto.randomUUID();
-    const visibleWithUser = [...baseMessages, userMessage];
-    setMessages([...visibleWithUser, { id: assistantPlaceholderId, role: 'assistant', content: '', model }]);
+    // append user row + (empty) assistant row, switch active page, repaint whole path
+    allRowsRef.current = [...rows, userMessage, { id: assistantPlaceholderId, turnId, page, role: 'assistant', content: '', model }];
+    activePagesRef.current = { ...(activePagesRef.current || {}), [turnId]: page };
+    setActivePagesState(activePagesRef.current);
+    refreshView();
 
     setInput('');
     setReplyContext(null);
@@ -547,9 +641,16 @@ export default function App() {
 
     let currentResponse = '';
     let currentThought = '';
+    let limitHit = null;
     let finalAssistantId = assistantPlaceholderId;
 
     const updateAssistant = (content) => {
+      const idx = allRowsRef.current.findIndex(r => r.id === finalAssistantId);
+      if (idx !== -1) {
+        const next = allRowsRef.current.slice();
+        next[idx] = { ...next[idx], content };
+        allRowsRef.current = next;
+      }
       setMessages(prev => prev.map(m => m.id === finalAssistantId ? { ...m, content } : m));
     };
 
@@ -557,6 +658,10 @@ export default function App() {
       await api.streamChat(currentChatId, {
         message: _content,
         promptId,
+        turnId,
+        pageKind,
+        pgroup,
+        activePages: activePagesRef.current,
         files,
         model: customBasicModel || model,
         modelIndex,
@@ -596,38 +701,63 @@ export default function App() {
         },
         done: (info) => {
           if (!info) return;
-          if (info.content) {
-            setMessages(prev => prev.map(m => m.id === finalAssistantId
-              ? { ...m, content: info.content, model: info.model || m.model, memoryStatus: info.memoryStatus || null }
-              : m));
-          }
+          const finalId = info.assistantId || finalAssistantId;
+          const content = info.content || JSON.stringify({ action: 'none', target: '', response: currentResponse || '' });
+          const thinkRows = currentThought
+            ? [{ id: 'th-' + finalId, turnId, page, role: 'think', content: currentThought, forMessage: finalId }]
+            : [];
+          const assistantRow = {
+            id: finalId, turnId, page, role: 'assistant', content,
+            model: info.model || model, memoryStatus: info.memoryStatus || null,
+          };
+          // replace the optimistic placeholder with the real assistant row
+          const withoutPlaceholder = allRowsRef.current.filter(r => r.id !== finalAssistantId);
+          allRowsRef.current = [...withoutPlaceholder, ...thinkRows, assistantRow];
+          activePagesRef.current = { ...activePagesRef.current, ...(info.activePages || {}), [turnId]: page };
+          setActivePagesState(activePagesRef.current);
+          refreshView();
           const title = info.title || 'New Chat';
           setChatSessions(prev => {
             const exists = prev.some(s => s.chatID === currentChatId);
             const updated = prev.map(s => s.chatID === currentChatId ? { ...s, title, exists: true, chat: undefined } : s);
+            // keep sidebar + cache congruent with the freshly persisted title
             const list = exists ? updated : [{ chatID: currentChatId, title, exists: true }, ...updated];
             return list;
           });
         },
+        limit: (info) => {
+          limitHit = { ...(info || {}), kind: (info && info.kind) || pageKind };
+          // backend refused before persisting — drop the optimistic user + placeholder rows
+          allRowsRef.current = allRowsRef.current.filter(r => r.id !== promptId && r.id !== finalAssistantId);
+          refreshView();
+        },
         error: (errMsg) => { throw new Error(typeof errMsg === 'string' ? errMsg : 'Stream error'); },
-      }, signal);
-    } catch (error) {
-      if (error.name === 'AbortError') {
-        setMessages(prev => prev.map(m => m.id === finalAssistantId
-          ? { ...m, content: JSON.stringify({ action: 'none', target: '', response: (currentResponse || '') + '\n\n_User cancelled the response._' }) }
-          : m));
-      } else {
-        console.error('API Error:', error);
-        setMessages(prev => prev.map(m => m.id === finalAssistantId
-          ? { ...m, content: JSON.stringify({ action: 'none', target: '', response: `❌ ${error.message === 'Failed to fetch' ? 'Network Error. Please check your internet connection.' : error.message}` }) }
-          : m));
-      }
-    } finally {
-      setLoading(false);
-      setShowRespondingIndicator(false);
-      abortControllerRef.current = null;
-    }
-  };
+        }, signal);
+        } catch (error) {
+        const text = error.name === 'AbortError'
+        ? (currentResponse || '') + '\n\n_User cancelled the response._'
+        : `❌ ${error.message === 'Failed to fetch' ? 'Network Error. Please check your internet connection.' : error.message}`;
+        // keep the turn on screen with the error bubble so the user sees what happened
+        const idx = allRowsRef.current.findIndex(r => r.id === finalAssistantId);
+        if (idx !== -1) {
+        const next = allRowsRef.current.slice();
+        next[idx] = { ...next[idx], content: JSON.stringify({ action: 'none', target: '', response: text }) };
+        allRowsRef.current = next;
+        }
+        refreshView();
+        } finally {
+        if (limitHit) {
+                setPaywall({
+                        kind: limitHit.kind || pageKind,
+                        limit: limitHit.limit,
+                        unlocked: limitHit.unlocked !== undefined ? limitHit.unlocked : hasStarred,
+                });
+        }
+        setLoading(false);
+        setShowRespondingIndicator(false);
+        abortControllerRef.current = null;
+        }
+        };
 
   // --- Greetings ---
   let userName = '';
@@ -662,17 +792,33 @@ export default function App() {
 
   const regenerateResponse = (msg) => {
     if (loading) return;
-    const idx = messages.findIndex(m => m.id === msg.id);
-    if (idx === -1) return;
-    const precedingUser = [...messages.slice(0, idx)].reverse().find(m => m.role === 'user');
-    if (!precedingUser) return;
-    const userIdx = messages.findIndex(m => m.id === precedingUser.id);
-    const truncated = messages.slice(0, userIdx);
-    setMessages(truncated);
-    setModel(precedingUser.model || model);
-    // same promptId -> backend nukes from that point
-    sendMessage({ input: precedingUser.content, messages: truncated, promptId: precedingUser.id, chatId: activeChatId });
+    const rows = allRowsRef.current;
+    let turnId = msg.turnId;
+    if (!turnId) {
+      const idx = rows.findIndex(m => m.id === msg.id);
+      if (idx !== -1) {
+        const preceding = [...rows.slice(0, idx)].reverse().find(m => m.role === 'user');
+        turnId = preceding && preceding.turnId;
+      }
+    }
+    if (!turnId) return;
+    // the prompt being regenerated (same turn can hold several prompts via edits)
+    const userRow = rows.find(r => r.role === 'user' && r.turnId === turnId && r.page === msg.page)
+        || rows.find(r => r.role === 'user' && r.turnId === turnId);
+    if (!userRow) return;
+    setModel(userRow.model || model);
+    // append a new page to the same turn — nothing is nuked
+    sendMessage({ input: userRow.content, turnId, pageKind: 'regen', page: userRow.page, chatId: activeChatId });
   };
+
+  // branch switcher: flip active page for a turn, persist, repaint
+  const switchPage = useCallback(async (turnId, page) => {
+    const ap = { ...(activePagesRef.current || {}), [turnId]: page };
+    activePagesRef.current = ap;
+    setActivePagesState(ap);
+    refreshView();
+    try { await api.setActivePage(activeChatId, { [turnId]: page }); } catch (e) { /* local switch still holds */ }
+  }, [activeChatId, refreshView]);
 
   const startEditMessage = (msg) => {
     if (loading) return;
@@ -832,6 +978,10 @@ export default function App() {
     if (loading) { setShowNotAvailablePopup(true); return; }
     const newChatId = crypto.randomUUID();
     setChatSessions(prev => [{ chatID: newChatId, title: 'New Chat', chat: [] }, ...prev]);
+    allRowsRef.current = [];
+    activePagesRef.current = {};
+    setActivePagesState({});
+    setPageMeta({});
     setMessages([]);
     setMessageImageMap([]);
     chatLoadSeqRef.current++;
@@ -953,11 +1103,20 @@ export default function App() {
           setGlassMode={setGlassMode}
         />
 
+        <PaywallModal
+          paywall={paywall}
+          repos={githubRepos}
+          onClose={() => setPaywall(null)}
+          onUnlocked={() => setHasStarred(true)}
+        />
+
         <ChatLog
           messages={messages}
           regenerateResponse={regenerateResponse}
           editingMsg={editingMsg}
           startEditMessage={startEditMessage}
+          pageMeta={pageMeta}
+          switchPage={switchPage}
           thinkingProcesses={thinkingProcesses[activeChatId] || []}
           loadingChat={isChatLoading}
           messageImageMap={messageImageMap}

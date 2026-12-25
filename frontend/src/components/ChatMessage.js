@@ -5,7 +5,7 @@ import ChatBubbleMessage from './ChatBubbleMessage';
 import AiImage from './AiImage';
 import { parseReplyContent } from '../replyContext';
 
-const ChatMessage = React.memo(({ msg, thought, messageImageMap, getTextToRender, setShowMemories, loading, modelUsed, loadingFinished, lastBubble, regenerateResponse, editingMsg, startEditMessage }) => {
+const ChatMessage = React.memo(({ msg, thought, messageImageMap, getTextToRender, setShowMemories, loading, modelUsed, loadingFinished, lastBubble, regenerateResponse, editingMsg, startEditMessage, pageInfo, switchPage }) => {
 
   const getUserBubbleClass = () => {
     return 'bg-[rgb(229,229,229)] dark:bg-[rgb(64,64,64)] text-[rgb(30,30,30)] dark:text-[rgb(240,240,240)] rounded-3xl rounded-br-none shadow-sm';
@@ -97,8 +97,39 @@ const ChatMessage = React.memo(({ msg, thought, messageImageMap, getTextToRender
           );
         })()}
 
-        {msg.role === 'user' && (
-          <div className="mt-1 flex justify-end">
+        {msg.role === 'user' && (() => {
+          const groups = pageInfo?.groups || [];
+          const gi = groups.findIndex(g => g.pages.includes(msg.page));
+          const hasSwitch = gi !== -1 && groups.length > 1;
+          return (
+          <div className="mt-1 flex justify-end items-center gap-2">
+            {hasSwitch && (
+              <div className="inline-flex items-center gap-1 select-none">
+                <button
+                  type='button'
+                  disabled={loading || gi <= 0}
+                  title='Previous prompt version'
+                  onClick={() => switchPage && switchPage(msg.turnId, groups[gi - 1].pages[0])}
+                  className={`flex items-center justify-center rounded-full p-0.5 transition-all active:scale-90 ${loading || gi <= 0 ? 'opacity-30' : 'hover:text-blue-500 dark:hover:text-blue-400 cursor-pointer'}`}
+                >
+                  <svg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' strokeWidth={2} stroke='currentColor' className='size-3.5'>
+                    <path strokeLinecap='round' strokeLinejoin='round' d='M15.75 19.5 8.25 12l7.5-7.5' />
+                  </svg>
+                </button>
+                <span className='text-xs tabular-nums'>{gi + 1}/{groups.length}</span>
+                <button
+                  type='button'
+                  disabled={loading || gi >= groups.length - 1}
+                  title='Next prompt version'
+                  onClick={() => switchPage && switchPage(msg.turnId, groups[gi + 1].pages[0])}
+                  className={`flex items-center justify-center rounded-full p-0.5 transition-all active:scale-90 ${loading || gi >= groups.length - 1 ? 'opacity-30' : 'hover:text-blue-500 dark:hover:text-blue-400 cursor-pointer'}`}
+                >
+                  <svg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' strokeWidth={2} stroke='currentColor' className='size-3.5'>
+                    <path strokeLinecap='round' strokeLinejoin='round' d='m8.25 4.5 7.5 7.5-7.5 7.5' />
+                  </svg>
+                </button>
+              </div>
+            )}
             {editingMsg && editingMsg.id === msg.id ? (
               <button
                 type='button'
@@ -123,9 +154,10 @@ const ChatMessage = React.memo(({ msg, thought, messageImageMap, getTextToRender
               </button>
             )}
           </div>
-        )}
+          );
+          })()}
 
-        {msg.role === 'assistant' && (() => {
+          {msg.role === 'assistant' && (() => {
           let isHelperArrived = false;
           try {
             const parsed = JSON.parse(msg.content);
@@ -148,6 +180,41 @@ const ChatMessage = React.memo(({ msg, thought, messageImageMap, getTextToRender
                 <span>Retry</span>
               </button>
               <div className="flex gap-2">
+                {(() => {
+                  // regen switcher: only pages sharing this prompt's group
+                  const groups = pageInfo?.groups || [];
+                  const gi = groups.findIndex(g => g.pages.includes(msg.page));
+                  const gpages = gi !== -1 ? groups[gi].pages : [];
+                  const idx = gpages.indexOf(msg.page);
+                  if (gpages.length <= 1 || idx === -1) return null;
+                  return (
+                    <div className="inline-flex items-center gap-1 mr-1 select-none">
+                      <button
+                        type='button'
+                        disabled={loading || idx <= 0}
+                        title='Previous response'
+                        onClick={() => switchPage && switchPage(msg.turnId, gpages[idx - 1])}
+                        className={`flex items-center justify-center rounded-full p-0.5 transition-all active:scale-90 ${loading || idx <= 0 ? 'opacity-30' : 'hover:text-blue-500 dark:hover:text-blue-400 cursor-pointer'}`}
+                      >
+                        <svg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' strokeWidth={2} stroke='currentColor' className='size-4'>
+                          <path strokeLinecap='round' strokeLinejoin='round' d='M15.75 19.5 8.25 12l7.5-7.5' />
+                        </svg>
+                      </button>
+                      <span className='text-xs tabular-nums'>{idx + 1}/{gpages.length}</span>
+                      <button
+                        type='button'
+                        disabled={loading || idx >= gpages.length - 1}
+                        title='Next response'
+                        onClick={() => switchPage && switchPage(msg.turnId, gpages[idx + 1])}
+                        className={`flex items-center justify-center rounded-full p-0.5 transition-all active:scale-90 ${loading || idx >= gpages.length - 1 ? 'opacity-30' : 'hover:text-blue-500 dark:hover:text-blue-400 cursor-pointer'}`}
+                      >
+                        <svg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' strokeWidth={2} stroke='currentColor' className='size-4'>
+                          <path strokeLinecap='round' strokeLinejoin='round' d='m8.25 4.5 7.5 7.5-7.5 7.5' />
+                        </svg>
+                      </button>
+                    </div>
+                  );
+                })()}
                 {msg.memoryStatus === 'permanent' || msg.memoryStatus === 'both' ? <span onClick={() => setShowMemories(true)} className="inline-flex cursor-pointer rounded-2xl items-center px-2 py-0.5 text-xs font-normal transition-all bg-yellow-100 dark:bg-yellow-900 hover:bg-yellow-200 dark:hover:bg-yellow-900/60 text-yellow-800 dark:text-yellow-200">Memory Updated</span> : null}
               </div>
             </div>

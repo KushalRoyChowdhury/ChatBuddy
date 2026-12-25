@@ -36,7 +36,19 @@ module.exports = {
         'https://www.googleapis.com/auth/userinfo.email',
     ],
 
+    // GitHub repos used as the "paywall" unlock: two slots (owner/name), filled by the user.
+    GITHUB_REPOS: [
+        'https://github.com/KushalRoyChowdhury/ChatBuddy',
+        'https://github.com/KushalRoyChowdhury/fluxflow-cli',
+    ],
+
     LIMITS: {
+        BRANCH: {
+            EDIT_FREE: 4,
+            EDIT_UNLOCKED: 9,
+            REGEN_FREE: 4,
+            REGEN_UNLOCKED: 29,
+        },
         FILE_BYTES: 5 * 1024 * 1024,
         FILES_PER_CHAT: 25,
         CACHE_BYTES: 128 * 1024 * 1024,

@@ -128,6 +128,18 @@ export async function streamChat(chatId, payload, handlers, signal) {
     }
 }
 
+export async function setActivePage(chatId, activePages) {
+    return (await req('/setActivePage', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ chatId, activePages }),
+    })).json();
+}
+
+export async function starUnlock() {
+    return (await req('/starUnlock', { method: 'POST' })).json();
+}
+
 export async function loadChatManifest(chatId) {
     const res = await req('/loadChatFiles', {
         method: 'POST',
