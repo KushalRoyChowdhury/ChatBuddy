@@ -37,6 +37,8 @@ const Modals = React.memo(({
     setWebSearch,
     tinyfishKey,
     setTinyfishKey,
+    developerMode,
+    setDeveloperMode,
 
     contextWindowIndex,
     setContextWindowIndex,
@@ -504,7 +506,33 @@ const Modals = React.memo(({
                                 </button>
                             </div>
 
-
+                            <div className='border border-gray-200 dark:border-gray-700 p-3 rounded-xl bg-gray-50/50 dark:bg-black/20'>
+                                <button onClick={() => setDeveloperMode(!developerMode)} className="w-full active:scale-[0.98] transition-all flex items-center justify-between group">
+                                    <div className="text-left">
+                                        <div className="text-sm font-medium text-gray-900 dark:text-white">Developer Mode</div>
+                                        <div className='text-gray-500 dark:text-gray-400 text-xs mt-1'>
+                                            Use only your custom instruction as the main system prompt.
+                                        </div>
+                                    </div>
+                                    <div className={`w-12 h-6 rounded-full transition-colors duration-200 ease-in-out relative ${developerMode ? 'bg-blue-600' : 'bg-gray-200 dark:bg-gray-700'}`}>
+                                        <div className={`absolute top-1 left-1 w-4 h-4 rounded-full bg-white shadow-sm transition-transform duration-200 ease-in-out ${developerMode ? 'translate-x-4 md:translate-x-6' : 'translate-x-0'}`} />
+                                    </div>
+                                </button>
+                                <AnimatePresence>
+                                    {developerMode && (
+                                        <motion.div
+                                            initial={{ opacity: 0, height: 0 }}
+                                            animate={{ opacity: 1, height: 'auto' }}
+                                            exit={{ opacity: 0, height: 0 }}
+                                            className="overflow-hidden"
+                                        >
+                                            <div className='mt-2 text-xs text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 rounded-lg p-2'>
+                                                Warning: No system prompt will be injected and memory related features is unavailable.
+                                            </div>
+                                        </motion.div>
+                                    )}
+                                </AnimatePresence>
+                            </div>
 
                             <div className="pt-4 flex flex-col md:flex-row gap-3 border-t border-gray-200 dark:border-gray-700">
                                 <button

@@ -9,6 +9,8 @@ const search = require('../lib/search');
 const chatTree = require('../lib/chatTree');
 const { requireAuth, fetchProfile } = require('../lib/auth');
 
+// const fs = require('fs');
+
 const router = express.Router();
 const NL = String.fromCharCode(10);
 
@@ -117,6 +119,7 @@ router.post('/message', requireAuth, async (req, res) => {
         await cache.withLock(ctx, 'chat:' + chatId, async () => {
             const chat = await stores.loadChat(ctx, chatId);
             const user = await stores.loadUser(ctx);
+            const devMode = (req.body && req.body.developerMode === true) || user.developerMode === true;
             const memories = await stores.loadMemories(ctx);
 
             let profileName = '';
@@ -204,6 +207,7 @@ router.post('/message', requireAuth, async (req, res) => {
                 zoneInfo,
                 now: new Date(),
                 webSearch: webSearchEnabled,
+                developerMode: devMode,
             });
             const openAIMessages = built.messages;
             attachFilesToOpenAIMessages(openAIMessages, built.sourceRefs, fileMap);
@@ -234,6 +238,8 @@ router.post('/message', requireAuth, async (req, res) => {
 
             // one streaming round against the upstream model
             const streamRound = async (msgs) => {
+                // Debug
+                // fs.writeFileSync('debugContext.json', JSON.stringify(msgs, null, 4));
                 const upstream = await fetch(requestUrl, {
                     method: 'POST',
                     headers,
@@ -296,7 +302,7 @@ router.post('/message', requireAuth, async (req, res) => {
                 return { roundText, roundThought, tail };
             };
 
-            for (;;) {
+            for (; ;) {
                 const res = await streamRound(openAIMessages);
                 fullThought += res.roundThought;
                 lastRoundThought = res.roundThought;
@@ -356,22 +362,25 @@ router.post('/message', requireAuth, async (req, res) => {
             // memory diff applied against a FRESH read so parallel devices don't clobber each other
             let payloads = [];
             let changed = false;
-            await stores.updateMemories(ctx, (fresh) => {
+            // developer mode: memory related features are unavailable, skip memory diff writes
+            if (!devMode) {
+                await stores.updateMemories(ctx, (fresh) => {
                     const result = model.applyMemoryDiff(fresh, parsed.added, parsed.removed, parsed.title, parsed.temp, chatId);
                     payloads = result.payloads;
                     changed = result.changed;
                     return { changed: result.changed };
-            });
+                });
+            }
 
             // build assistant message — page-scoped id (turnId::page-N::a)
             const assistantId = chatTree.assistantIdFor(turnId, page);
 
             // every think row of this turn points at the final answer (frontend groups by it)
             if (lastRoundThought) {
-                    loopMessages.push({ id: crypto.randomUUID(), turnId, page, role: 'think', content: lastRoundThought, model: modelChoice || selectedModel, forMessage: assistantId });
+                loopMessages.push({ id: crypto.randomUUID(), turnId, page, role: 'think', content: lastRoundThought, model: modelChoice || selectedModel, forMessage: assistantId });
             }
             for (const m of loopMessages) {
-                    if (m.role === 'think' && !m.forMessage) m.forMessage = assistantId;
+                if (m.role === 'think' && !m.forMessage) m.forMessage = assistantId;
             }
             const permChanged = payloads.some(p => ['remember', 'forget', 'update'].includes(p.action));
             const tempChanged = payloads.some(p => p.action === 'temp');

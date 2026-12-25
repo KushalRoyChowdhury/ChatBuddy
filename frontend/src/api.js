@@ -1,9 +1,26 @@
+import pako from 'pako';
+
 const BASE = process.env.REACT_APP_BACKEND_URL;
+const GZIP_MIN_BYTES = 1024;
+
+// gzip JSON string bodies (>= 1KB) so the browser sends compressed requests directly
+function encodeBody(options) {
+    if (typeof options.body !== 'string' || options.body.length < GZIP_MIN_BYTES) return options;
+    const headers = { ...(options.headers || {}) };
+    const ct = String(headers['Content-Type'] || headers['content-type'] || '');
+    if (!/application\/json/i.test(ct)) return options;
+    const gz = pako.gzip(options.body, { level: 9 });
+    if (gz.length >= options.body.length) return options; // not worth it
+    headers['Content-Encoding'] = 'gzip';
+    headers['Content-Type'] = 'application/json';
+    return { ...options, headers, body: gz };
+}
 
 async function req(path, options = {}) {
+    const opts = encodeBody(options);
     const res = await fetch(`${BASE}${path}`, {
         credentials: 'include',
-        ...options,
+        ...opts,
     });
     if (!res.ok) {
         let msg = `Request failed (${res.status})`;

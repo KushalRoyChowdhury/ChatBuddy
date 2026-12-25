@@ -1,5 +1,23 @@
 const { Readable } = require('stream');
+const zlib = require('zlib');
 const config = require('./config');
+
+const GZIP_MIME = 'application/gzip';
+
+// gzip magic bytes 0x1f 0x8b -> compressed payload
+function isGzip(buf) {
+    return Buffer.isBuffer(buf) && buf.length >= 2 && buf[0] === 0x1f && buf[1] === 0x8b;
+}
+
+// decode a stored buffer back into a JSON value (auto-detects gzip vs legacy raw)
+function parseStoredJson(buf) {
+    try {
+        const text = isGzip(buf) ? zlib.gunzipSync(buf).toString('utf-8') : buf.toString('utf-8');
+        return JSON.parse(text);
+    } catch (e) {
+        return null;
+    }
+}
 
 const FOLDER_MIME = 'application/vnd.google-apps.folder';
 
@@ -87,11 +105,13 @@ async function readJson(ctx, parentId, name) {
     const file = await findChild(ctx, parentId, name);
     if (!file) return null;
     const buf = await readMedia(ctx, file.id);
-    try {
-        return JSON.parse(buf.toString('utf-8'));
-    } catch (e) {
-        return null;
-    }
+    return parseStoredJson(buf);
+}
+
+// read a specific Drive file id and decode it as (possibly gzipped) JSON
+async function readJsonFile(ctx, fileId) {
+    const buf = await readMedia(ctx, fileId);
+    return parseStoredJson(buf);
 }
 
 async function writeMedia(ctx, parentId, name, buffer, mimeType, existingFileId) {
@@ -111,8 +131,9 @@ async function writeMedia(ctx, parentId, name, buffer, mimeType, existingFileId)
 
 async function writeJson(ctx, parentId, name, obj) {
     const existing = await findChild(ctx, parentId, name);
-    const buf = Buffer.from(JSON.stringify(obj), 'utf-8');
-    return writeMedia(ctx, parentId, name, buf, 'application/json', existing && existing.id);
+    const raw = Buffer.from(JSON.stringify(obj), 'utf-8');
+    const buf = zlib.gzipSync(raw, { level: 9 });
+    return writeMedia(ctx, parentId, name, buf, GZIP_MIME, existing && existing.id);
 }
 
 async function writeBinary(ctx, parentId, name, buffer, mimeType) {
@@ -158,6 +179,7 @@ module.exports = {
     ensureSubfolder,
     readMedia,
     readJson,
+    readJsonFile,
     writeJson,
     writeBinary,
     deleteById,

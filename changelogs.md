@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 *The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html)*.
 
+## [4.1.0] - 2026-12-25
+
+### Added
+- **Web tools** — the AI can search the web using **TinyFish**. An API key is required; enter it in **Settings › Options** and toggle web search on.
+- **Developer Mode** toggle in Options (below Advanced Rendering). When ON, your custom instruction becomes the entire system prompt — no built-in prompt, user info, or memories are injected, and memory features are disabled. Web tools still work: their instructions are appended only when web search is toggled on with a valid TinyFish key.
+- The toggle state is saved in `user.json` and sent with every `/message` request.
+
+### Changed
+- **Chats and app data are stored gzipped in your Google Drive** (level 9). Existing uncompressed files are still read automatically — no migration needed.
+- **Large requests are sent gzipped** from the browser to the server (JSON bodies over 1 KB), so sending a message or importing a chat uses less data.
+
 ## [4.0.0] - 2026-12-23
 **STORAGE REWORK — CHATS NOW LIVE IN YOUR GOOGLE DRIVE**
 

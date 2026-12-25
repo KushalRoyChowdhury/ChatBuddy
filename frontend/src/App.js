@@ -96,6 +96,7 @@ export default function App() {
   const [customBasicModel, setCustomBasicModel] = useState('');
   const [webSearch, setWebSearch] = useState(false);
   const [tinyfishKey, setTinyfishKey] = useState('');
+  const [developerMode, setDeveloperMode] = useState(false);
   const [contextWindowIndex, setContextWindowIndex] = useState(() => 0);
   const [memories, setMemories] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -162,10 +163,11 @@ export default function App() {
         model: customBasicModel,
         webSearch,
         tinyfishKey,
+        developerMode,
         }).catch((err) => console.error('saveUser failed:', err));
         }, 800);
         return () => clearTimeout(timer);
-        }, [isAuthenticated, userNickname, systemPrompt, apiKey, customEndpointUrl, customBasicModel, webSearch, tinyfishKey]);
+        }, [isAuthenticated, userNickname, systemPrompt, apiKey, customEndpointUrl, customBasicModel, webSearch, tinyfishKey, developerMode]);
 
   useEffect(() => { if (activeChatId) sessionStorage.setItem('activeChatId', activeChatId); }, [activeChatId]);
   useEffect(() => { sessionStorage.setItem('selectedModel', model); }, [model]);
@@ -368,6 +370,7 @@ export default function App() {
         setCustomBasicModel(user.model || '');
         setWebSearch(user.webSearch === true);
         setTinyfishKey(user.tinyfishKey || '');
+        setDeveloperMode(user.developerMode === true);
         setHasStarred(user.hasStarred === true);
         setGithubRepos(Array.isArray(user.githubRepos) ? user.githubRepos : []);
         setMemories((memory.memories || []).map(m => m.content));
@@ -665,6 +668,7 @@ export default function App() {
         files,
         model: customBasicModel || model,
         modelIndex,
+        developerMode,
         zoneInfo: Intl.DateTimeFormat().resolvedOptions().timeZone,
       }, {
         token: (text) => {
@@ -1068,6 +1072,8 @@ export default function App() {
           setWebSearch={setWebSearch}
           tinyfishKey={tinyfishKey}
           setTinyfishKey={setTinyfishKey}
+          developerMode={developerMode}
+          setDeveloperMode={setDeveloperMode}
           contextWindowIndex={contextWindowIndex}
           setContextWindowIndex={setContextWindowIndex}
           setShowResetConfirm={setShowResetConfirm}

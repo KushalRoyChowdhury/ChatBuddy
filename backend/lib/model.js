@@ -1,5 +1,6 @@
 const config = require('./config');
 const basic = require('../ModelInstructions/InstructionAbstraction/CoreInstructions');
+const webInstruction = require('../ModelInstructions/ChatBuddy_CoreInstructions/webInstructions');
 
 const NL = String.fromCharCode(10);
 // tags/tools accept any opener/closer mix: [..], <..], [..>, <..>
@@ -13,41 +14,57 @@ function buildOpenAIMessages(chatMessages, ctx) {
     // web tool availability: strict boolean (toggle ON + usable key), prompt side consumes it
     const webAvailable = ctx.webSearch === true;
 
-    const sysParts = [];
-    sysParts.push('<system>', basic(webAvailable));
+    const devMode = ctx.developerMode === true;
+    let systemContent;
 
-    // user info block
-    const nickname = (user.nickname || '').trim();
-    const instruction = (user.cInstruction || '').trim();
-    const firstName = (profileName || '').split(' ')[0] || '';
-    let userInfo = '';
-    if (nickname === '<><NONE><>') {
-        userInfo = instruction ? `-- User Info --${NL}* Instruction: ${instruction}` : '';
-    } else if (nickname && instruction) {
-        userInfo = `-- User Info --${NL}* Name: ${firstName}${NL}* Nickname: ${nickname}${NL}* Instruction: ${instruction}`;
-    } else if (nickname) {
-        userInfo = `-- User Info --${NL}* Name: ${firstName}${NL}* Nickname: ${nickname}`;
-    } else if (instruction) {
-        userInfo = `-- User Info --${NL}* Name: ${firstName}${NL}* Instruction: ${instruction}`;
-    } else if (firstName) {
-        userInfo = `-- User Name: ${firstName} --`;
+    if (devMode) {
+        // developer mode: the user's custom instruction is the whole system prompt;
+        // web tool syntax is only injected when web tools are available
+        const devParts = [];
+        devParts.push('<system>');
+        const customInstruction = (user.cInstruction || '').trim();
+        if (customInstruction) { devParts.push(customInstruction); devParts.push(''); }
+        if (webAvailable) devParts.push(webInstruction);
+        devParts.push('</system>')
+        systemContent = devParts.join(NL);
+    } else {
+        const sysParts = [];
+        sysParts.push('<system>', basic(webAvailable));
+
+        // user info block
+        const nickname = (user.nickname || '').trim();
+        const instruction = (user.cInstruction || '').trim();
+        const firstName = (profileName || '').split(' ')[0] || '';
+        let userInfo = '';
+        if (nickname === '<><NONE><>') {
+            userInfo = instruction ? `-- User Info --${NL}* Instruction: ${instruction}` : '';
+        } else if (nickname && instruction) {
+            userInfo = `-- User Info --${NL}* Name: ${firstName}${NL}* Nickname: ${nickname}${NL}* Instruction: ${instruction}`;
+        } else if (nickname) {
+            userInfo = `-- User Info --${NL}* Name: ${firstName}${NL}* Nickname: ${nickname}`;
+        } else if (instruction) {
+            userInfo = `-- User Info --${NL}* Name: ${firstName}${NL}* Instruction: ${instruction}`;
+        } else if (firstName) {
+            userInfo = `-- User Name: ${firstName} --`;
+        }
+        if (userInfo) sysParts.push(userInfo);
+
+        // long-term memories
+        if (memories.user.length > 0) {
+            sysParts.push('', '-- Memories --', '- ' + memories.user.map(m => m.content).join(NL + '- '));
+        }
+
+        // recent memories (other chats only, low priority)
+        const recentOther = memories.recent.filter(m => (m.chatId || m.id) !== chatId);
+        if (recentOther.length > 0) {
+            sysParts.push('', '-- Recent Chats (Low Priority) --', '- ' + recentOther.map(m => m.content).join(NL + '- '));
+        }
+
+        sysParts.push('</system>');
+        systemContent = sysParts.join(NL).replace(/\n\n\n+/g, '\n\n');
     }
-    if (userInfo) sysParts.push(userInfo);
 
-    // long-term memories
-    if (memories.user.length > 0) {
-        sysParts.push('', '-- Memories --', '- ' + memories.user.map(m => m.content).join(NL + '- '));
-    }
-
-    // recent memories (other chats only, low priority)
-    const recentOther = memories.recent.filter(m => (m.chatId || m.id) !== chatId);
-    if (recentOther.length > 0) {
-        sysParts.push('', '-- Recent Chats (Low Priority) --', '- ' + recentOther.map(m => m.content).join(NL + '- '));
-    }
-
-    sysParts.push('</system>');
-
-    const openAIMessages = [{ role: 'system', content: sysParts.join(NL + NL).replace(/\n\n\n+/g, '\n\n') }];
+    const openAIMessages = systemContent ? [{ role: 'system', content: systemContent }] : [];
 
     // visible conversation (skip think entries)
     const conversation = chatMessages.filter(m => m.role === 'user' || m.role === 'assistant' || m.role === 'system');
@@ -97,9 +114,9 @@ function buildOpenAIMessages(chatMessages, ctx) {
         }
 
         const isFirst = conversation.length === 1 && isLastUser;
-        const isFirstInstruction = isFirst ? '\n<system> Must append your response with `[title:...]` to set a chat title based on conversation start. This is mandatory regardless of user prompt. No markdown wrapping' : '';
+        const isFirstInstruction = isFirst ? '\n<system> Must append your response with `[title:...]` to set a chat title based on conversation start. This is mandatory regardless of user prompt. No markdown wrapping </system>' : '';
         const isTempTurn = isLastUser && userTurnCount % 3 === 0;
-        const tempInstruction = isTempTurn ? '\n<system> Must append your response with `[temp:...]` for a short-term context note summarizing last 3 turn user + assistant under 30 words. Mandatory. No markdown wrapping' : '';
+        const tempInstruction = isTempTurn ? '\n<system> Must append your response with `[temp:...]` for a short-term context note summarizing last 3 turn user + assistant under 30 words. Mandatory. No markdown wrapping </system>' : '';
 
         const wrapped = timeMetadata + isFirstInstruction + tempInstruction + NL + '<user> ' + String(msg.content || '') + ' </user>';
         openAIMessages.push({ role: 'user', content: wrapped });

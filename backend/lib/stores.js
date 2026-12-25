@@ -24,7 +24,7 @@ function recentDateString(d = new Date()) {
 }
 
 // --- user.json ---
-const DEFAULT_USER = { nickname: '', cInstruction: '', key: '', baseUrl: '', model: '', webSearch: false, tinyfishKey: '', hasStarred: false };
+const DEFAULT_USER = { nickname: '', cInstruction: '', key: '', baseUrl: '', model: '', webSearch: false, tinyfishKey: '', hasStarred: false, developerMode: false };
 
 async function loadUser(ctx) {
     if (ctx.user.data && cache.now() - ctx.user.at < config.TTL.CTX_IDLE) return ctx.user.data;
@@ -59,6 +59,7 @@ async function saveUser(ctx, user) {
         model: user.model || '',
         webSearch: user.webSearch === true,
         tinyfishKey: String(user.tinyfishKey || '').trim(),
+        developerMode: user.developerMode === true,
         // unlock flag is backend-owned: never let a settings save clear it
         hasStarred: !!(await loadUser(ctx)).hasStarred || user.hasStarred === true,
         };
@@ -221,11 +222,8 @@ async function loadChatList(ctx) {
             let title = 'New Chat';
             const file = fileByName.get(`${id}.json`);
             if (file) {
-                try {
-                    const buf = await drive.readMedia(ctx, file.id);
-                    const parsed = JSON.parse(buf.toString('utf-8'));
-                    if (parsed && parsed.title) title = String(parsed.title).slice(0, 120);
-                } catch (e) { /* keep default */ }
+                const parsed = await drive.readJsonFile(ctx, file.id);
+                if (parsed && parsed.title) title = String(parsed.title).slice(0, 120);
             }
             byId.set(id, { chatId: id, title });
         }));
@@ -270,11 +268,8 @@ async function readChatFile(ctx, chatsFolderId, chatId) {
     const file = await drive.findChild(ctx, chatsFolderId, `${chatId}.json`);
     if (!file) return { data: { chatID: chatId, title: 'New Chat', messages: [] }, modifiedTime: null };
     const modifiedTime = file.modifiedTime || null;
-    try {
-        const buf = await drive.readMedia(ctx, file.id);
-        const parsed = JSON.parse(buf.toString('utf-8'));
-        if (parsed && Array.isArray(parsed.messages)) return { data: parsed, modifiedTime };
-    } catch (e) { /* fall through to default */ }
+    const parsed = await drive.readJsonFile(ctx, file.id);
+    if (parsed && Array.isArray(parsed.messages)) return { data: parsed, modifiedTime };
     return { data: { chatID: chatId, title: 'New Chat', messages: [] }, modifiedTime };
 }
 
