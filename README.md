@@ -1,7 +1,7 @@
 # 💬 ChatBuddy - Your Intelligent Conversational AI
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Version](https://img.shields.io/badge/version-4.0-blue)](changelogs.md)
+[![Version](https://img.shields.io/badge/version-4.2-blue)](changelogs.md)
 
 Welcome to ChatBuddy, a feature-rich web application that brings advanced AI models to your browser — connect **any OpenAI-compatible provider** via a custom endpoint URL and API key.
 

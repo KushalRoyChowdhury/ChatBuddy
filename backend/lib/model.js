@@ -264,15 +264,66 @@ function filterVisibleMessages(messages) {
         if (!m) continue;
         if (m.role === 'system') continue;
         if (m.role === 'assistant' && list[i + 1] && list[i + 1].role === 'system') continue;
+        if (Array.isArray(m.memoryOps)) {
+                // backend-only memory bookkeeping — never sent to the UI
+                const { memoryOps, ...rest } = m;
+                out.push(rest);
+                continue;
+        }
         out.push(m);
     }
     return out;
 }
 
-// apply memory diff to stored memories; returns { action, target, title } payloads + changed flag
-function applyMemoryDiff(memories, added, removed, title, temp, chatId) {
-    const payloads = [];
+// undo a turn's previously applied memory op (one memory op per turn)
+function revertMemoryOps(memories, ops, chatId) {
     let changed = false;
+    for (const op of Array.isArray(ops) ? ops : []) {
+        if (!op) continue;
+        const targets = Array.isArray(op.target) ? op.target : [];
+        if (op.action === 'remember') {
+            for (const s of targets) {
+                if (s && memories.user.some(m => m.content === s)) {
+                    memories.user = memories.user.filter(m => m.content !== s);
+                    changed = true;
+                }
+            }
+        } else if (op.action === 'forget') {
+            for (const s of targets) {
+                if (s && !memories.user.some(m => m.content === s)) {
+                    memories.user = [...memories.user, { content: s, saveDate: require('./stores').dateString() }];
+                    changed = true;
+                }
+            }
+        } else if (op.action === 'update') {
+            const oldStr = targets[0];
+            const newStr = targets[1];
+            if (oldStr && newStr && memories.user.some(m => m.content === newStr)) {
+                memories.user = memories.user.map(m => m.content === newStr ? { ...m, content: oldStr, saveDate: require('./stores').dateString() } : m);
+                changed = true;
+            }
+        } else if (op.action === 'temp') {
+            if (chatId) {
+                const before = memories.recent.length;
+                memories.recent = memories.recent.filter(m => m.chatId !== chatId && m.id !== chatId);
+                if (memories.recent.length !== before) changed = true;
+            }
+        }
+    }
+    return changed;
+}
+
+// apply memory diff to stored memories; returns payloads + changed + hasNewOp
+// prevOps: the last memory op applied for this turn (same turnId) — reverted first
+function applyMemoryDiff(memories, added, removed, title, temp, chatId, prevOps) {
+    const payloads = [];
+    const hasNewOp = added.length > 0 || removed.length > 0 || !!temp;
+    let changed = false;
+
+    // one memory op per turn: regen/edit of the same prompt replaces its last op
+    if (hasNewOp && Array.isArray(prevOps) && prevOps.length > 0) {
+        changed = revertMemoryOps(memories, prevOps, chatId);
+    }
 
     if (added.length > 0 && removed.length > 0) {
         const pairs = Math.max(added.length, removed.length);
@@ -320,7 +371,7 @@ function applyMemoryDiff(memories, added, removed, title, temp, chatId) {
 
     if (payloads.length === 0) payloads.push({ action: 'none', target: [], title: '' });
 
-    return { payloads, changed };
-}
+    return { payloads, changed, hasNewOp };
+    }
 
-module.exports = { buildOpenAIMessages, parseTags, parseToolCalls, filterVisibleMessages, applyMemoryDiff, findHoldIndex };
+    module.exports = { buildOpenAIMessages, parseTags, parseToolCalls, filterVisibleMessages, applyMemoryDiff, revertMemoryOps, findHoldIndex };

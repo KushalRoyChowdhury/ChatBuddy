@@ -409,15 +409,28 @@ router.post('/message', requireAuth, async (req, res) => {
                 openAIMessages.push({ role: 'user', content: '<user> ' + block + ' </user>' });
             }
 
+            // one memory op per turn: find the last memory op applied in this turn
+            // (any page — regen/edit/assistant-edit) so the new op overrides it
+            let prevMemOps = null;
+            let prevMemPage = -1;
+            for (const r of rows) {
+                if (!r || r.role !== 'assistant' || r.turnId !== turnId) continue;
+                if (!Array.isArray(r.memoryOps) || r.memoryOps.length === 0) continue;
+                const p = Number(r.page) || 0;
+                if (p >= prevMemPage) { prevMemPage = p; prevMemOps = r.memoryOps; }
+            }
+
             // memory diff applied against a FRESH read so parallel devices don't clobber each other
             let payloads = [];
             let changed = false;
+            let hasNewOp = false;
             // developer mode: memory related features are unavailable, skip memory diff writes
             if (!devMode) {
                 await stores.updateMemories(ctx, (fresh) => {
-                    const result = model.applyMemoryDiff(fresh, parsed.added, parsed.removed, parsed.title, parsed.temp, chatId);
+                    const result = model.applyMemoryDiff(fresh, parsed.added, parsed.removed, parsed.title, parsed.temp, chatId, prevMemOps);
                     payloads = result.payloads;
                     changed = result.changed;
+                    hasNewOp = result.hasNewOp;
                     return { changed: result.changed };
                 });
             }
@@ -448,7 +461,9 @@ router.post('/message', requireAuth, async (req, res) => {
                 }),
                 model: modelChoice || selectedModel,
                 memoryStatus,
-            };
+                // applied memory ops so a later regen/edit of this turn can override them
+                memoryOps: hasNewOp ? payloads.filter(p => p && p.action !== 'none') : null,
+                };
 
             // loop rows already carry the think blocks for this turn
             const thinkMessage = loopMessages.length === 0 && fullThought

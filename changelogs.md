@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 *The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html)*.
 
+## [4.2.0] - 2026-12-26
+
+### Added
+- **Edit assistant responses** — hover an AI reply and click the pencil to rewrite it manually. Saved as a new branch page on the same turn (same append-only tree as prompt edits and regenerations), so the original and all variants stay switchable. Counts toward the same edit quota (x/y) as prompt edits, applies instantly, and branches under the assistant reply like a regeneration.
+
+### Changed
+- **One memory per turn** — regenerating, editing a prompt, or editing the response overrides the turn's previous memory operation instead of stacking a second one, so a turn never leaves duplicate or conflicting memory updates.
+
 ## [4.1.0] - 2026-12-25
 
 ### Added
