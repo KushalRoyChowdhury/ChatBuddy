@@ -542,9 +542,45 @@ export default function App() {
   const handleStop = () => { if (abortControllerRef.current) abortControllerRef.current.abort(); };
 
   // --- Send message (new / edit / regenerate) ---
+  // manual assistant edit: append a new page on the same turn, no model call
+  const saveAssistantEdit = async (msg, text) => {
+    const chatId = activeChatId;
+    // x/y quota: assistant edits count toward the same edit cap as prompt edits
+    const counts = chatTree.pageCounts(allRowsRef.current, msg.turnId, null);
+    const lim = hasStarred ? BRANCH_LIMITS.EDIT_UNLOCKED : BRANCH_LIMITS.EDIT_FREE;
+    if (counts.edits >= lim) {
+      setEditingMsg(null);
+      setPaywall({ kind: 'edit', limit: lim, unlocked: hasStarred });
+      return;
+    }
+    setEditingMsg(null);
+    setInput('');
+    setReplyContext(null);
+    try {
+      const res = await api.editAssistantResponse(chatId, {
+        turnId: msg.turnId, page: msg.page, content: text,
+      });
+      if (res && res.limit) {
+        setPaywall({ kind: 'edit', limit: res.limit.limit, unlocked: res.limit.unlocked });
+        return;
+      }
+      if (!res || !res.userMessage || !res.assistantMessage) return;
+      allRowsRef.current = [...allRowsRef.current, res.userMessage, res.assistantMessage];
+      activePagesRef.current = { ...(activePagesRef.current || {}), ...(res.activePages || {}), [res.turnId]: res.page };
+      setActivePagesState(activePagesRef.current);
+      refreshView(chatId);
+    } catch (error) {
+      console.error('editAssistantResponse failed:', error);
+    }
+  };
+
   const sendMessage = async (overrides) => {
     const _input = overrides?.input ?? input;
     if (!_input.trim() || loading) return;
+    if (editingMsg && editingMsg.role === 'assistant' && !overrides?.pageKind) {
+      await saveAssistantEdit(editingMsg, _input);
+      return;
+    }
 
     const _content = (!overrides?.input && replyContext?.text)
       ? buildReplyContent(replyContext.text, _input)
@@ -828,9 +864,20 @@ export default function App() {
   const startEditMessage = (msg) => {
     if (loading) return;
     setEditingMsg(msg);
+    setReplyContext(null);
+    if (msg.role === 'assistant') {
+      // manual assistant edit: edit plain response text, saved as a branch page
+      let text = msg.content || '';
+      try {
+        const p = JSON.parse(text);
+        if (p && typeof p.response === 'string') text = p.response;
+      } catch (e) { /* not JSON — edit raw */ }
+      setInput(text);
+      return;
+    }
     const parsed = parseReplyContent(msg.content);
     if (parsed) { setReplyContext({ text: parsed.quoted }); setInput(parsed.prompt); }
-    else { setReplyContext(null); setInput(msg.content); }
+    else { setInput(msg.content); }
   };
 
   const cancelEdit = () => { setEditingMsg(null); setReplyContext(null); setInput(''); };

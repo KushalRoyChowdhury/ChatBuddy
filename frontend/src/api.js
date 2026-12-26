@@ -153,6 +153,14 @@ export async function setActivePage(chatId, activePages) {
     })).json();
 }
 
+export async function editAssistantResponse(chatId, payload) {
+    return (await req(`/editResponse?chatId=${encodeURIComponent(chatId)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+    })).json();
+}
+
 export async function starUnlock() {
     return (await req('/starUnlock', { method: 'POST' })).json();
 }

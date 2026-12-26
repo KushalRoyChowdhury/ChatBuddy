@@ -215,6 +215,30 @@ const ChatMessage = React.memo(({ msg, thought, messageImageMap, getTextToRender
                     </div>
                   );
                 })()}
+                {editingMsg && editingMsg.id === msg.id ? (
+                        <button
+                                type='button'
+                                title='Cancel edit (ESC)'
+                                onClick={() => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))}
+                                className='text-gray-400 hover:text-red-500 dark:text-gray-500 dark:hover:text-red-400 transition-all active:scale-90 cursor-pointer'
+                        >
+                                <svg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' strokeWidth={1.5} stroke='currentColor' className='size-4'>
+                                        <path strokeLinecap='round' strokeLinejoin='round' d='M6 18 18 6M6 6l12 12' />
+                                </svg>
+                        </button>
+                ) : (
+                        <button
+                                type='button'
+                                title='Edit response'
+                                disabled={loading}
+                                onClick={() => startEditMessage && startEditMessage(msg)}
+                                className={`text-gray-400 hover:text-blue-500 dark:text-gray-500 dark:hover:text-blue-400 transition-all active:scale-90 ${loading ? 'opacity-40 pointer-events-none' : 'cursor-pointer'}`}
+                        >
+                                <svg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' strokeWidth={1.5} stroke='currentColor' className='size-4'>
+                                        <path strokeLinecap='round' strokeLinejoin='round' d='m16.862 4.487 1.687-1.688a1.875 1.875 0 1 1 2.652 2.652L6.832 19.82a4.5 4.5 0 0 1-1.897 1.13l-2.685.8.8-2.685a4.5 4.5 0 0 1 1.13-1.897L16.863 4.487Zm0 0L19.5 7.125' />
+                                </svg>
+                        </button>
+                )}
                 {msg.memoryStatus === 'permanent' || msg.memoryStatus === 'both' ? <span onClick={() => setShowMemories(true)} className="inline-flex cursor-pointer rounded-2xl items-center px-2 py-0.5 text-xs font-normal transition-all bg-yellow-100 dark:bg-yellow-900 hover:bg-yellow-200 dark:hover:bg-yellow-900/60 text-yellow-800 dark:text-yellow-200">Memory Updated</span> : null}
               </div>
             </div>

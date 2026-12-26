@@ -62,8 +62,8 @@ async function saveUser(ctx, user) {
         developerMode: user.developerMode === true,
         // unlock flag is backend-owned: never let a settings save clear it
         hasStarred: !!(await loadUser(ctx)).hasStarred || user.hasStarred === true,
-        };
-        await drive.writeJson(ctx, rootId, 'user.json', clean);
+    };
+    await drive.writeJson(ctx, rootId, 'user.json', clean);
     ctx.user = { data: clean, at: cache.now() };
     return clean;
 }
@@ -279,6 +279,11 @@ async function loadChat(ctx, chatId, opts = {}) {
     const fresh = opts.fresh === true;
     const chatsFolderId = await drive.ensureSubfolder(ctx, CHATS);
 
+    if (pendingMap(ctx).has(chatId)) {
+        await flushPendingChat(ctx, chatId);
+        const flushed = ctx.chats.get(chatId);
+        if (flushed) return flushed.data;
+    }
     if (cached && !fresh && cache.now() - cached.at < config.TTL.CHAT) {
         try {
             const meta = await drive.findChild(ctx, chatsFolderId, `${chatId}.json`);
@@ -298,54 +303,133 @@ async function loadChat(ctx, chatId, opts = {}) {
     return normalized;
 }
 
+// Save a chat into the cache and write the cache straight to Drive (no read).
 async function saveChat(ctx, chatId, chat) {
-    // cache holds the latest activePages (branch switcher never writes to drive)
-    const cachedActive = ctx.chats.get(chatId)?.data?.activePages;
-    const chatsFolderId = await drive.ensureSubfolder(ctx, CHATS);
+    const cached = ctx.chats.get(chatId);
     const normalized = chatTree.normalizeChat({ ...chat, chatID: chatId });
     const payload = {
         chatID: chatId,
         title: normalized.title || 'New Chat',
         messages: normalized.messages || [],
-        activePages: { ...(normalized.activePages || {}), ...(cachedActive || {}) },
+        activePages: { ...(normalized.activePages || {}), ...(cached?.data?.activePages || {}) },
     };
-    const written = await drive.writeJson(ctx, chatsFolderId, `${chatId}.json`, payload);
-    ctx.chats.set(chatId, { data: payload, at: cache.now(), modifiedTime: (written && written.modifiedTime) || null });
+    ctx.chats.set(chatId, { data: payload, at: cache.now(), modifiedTime: cached?.modifiedTime || null });
+    clearPendingTimer(ctx, chatId);
+    pendingMap(ctx).delete(chatId);
+    try {
+        await writeCacheToDrive(ctx, chatId);
+    } catch (e) {
+        markPending(ctx, chatId);
+    }
     return payload;
 }
 
-// Delta write: re-reads the chat fresh, then APPENDS a new page (branch variant).
-// The flat `messages` array is append-only — nothing is ever sliced, so every
-// edit/regen variant survives and the UI can walk the tree.
+// Append a new page to the cache, then flush the accumulated cache to Drive.
+// No fresh read: the cache is the source of truth for this chat.
 async function appendTurn(ctx, chatId, turn) {
-    const { userMessage, thinkMessage, assistantMessage, title, titleOverride, loopMessages, activePages } = turn;
-    const cachedActive = ctx.chats.get(chatId)?.data?.activePages;
-    const chatsFolderId = await drive.ensureSubfolder(ctx, CHATS);
-    const { data: fresh } = await readChatFile(ctx, chatsFolderId, chatId);
-    const chat = chatTree.normalizeChat(fresh);
+    if (!ctx.chats.get(chatId)) await loadChat(ctx, chatId);
+    const payload = await appendTurnCached(ctx, chatId, turn);
+    await flushPendingChat(ctx, chatId);
+    return payload;
+}
 
-    const nextMessages = Array.isArray(chat.messages) ? [...chat.messages] : [];
+// --- debounced drive flush for assistant edits ---
+// Manual assistant edits must ack instantly, so the new page is appended to the
+// in-memory chat cache and flushed to Drive after a short debounce. Any real chat
+// read/write flushes first, so pending rows are never lost.
+const EDIT_FLUSH_MS = 1500;
+const pendingFlush = new WeakMap(); // ctx -> Map(chatId -> { timer })
+
+function pendingMap(ctx) {
+    let m = pendingFlush.get(ctx);
+    if (!m) { m = new Map(); pendingFlush.set(ctx, m); }
+    return m;
+}
+
+function clearPendingTimer(ctx, chatId) {
+    const entry = pendingMap(ctx).get(chatId);
+    if (entry && entry.timer) { clearTimeout(entry.timer); entry.timer = null; }
+}
+
+// Direct write from cache — no Drive read, no merge round-trip.
+async function writeCacheToDrive(ctx, chatId) {
+    const cached = ctx.chats.get(chatId);
+    const payload = cached && cached.data;
+    if (!payload) return null;
+    const chatsFolderId = await drive.ensureSubfolder(ctx, CHATS);
+    const written = await drive.writeJson(ctx, chatsFolderId, `${chatId}.json`, payload);
+    const mt = (written && written.modifiedTime) || null;
+    const cur = ctx.chats.get(chatId);
+    if (cur && cur.data === payload) cur.modifiedTime = mt;
+    return payload;
+}
+
+function markPending(ctx, chatId) {
+    const m = pendingMap(ctx);
+    let entry = m.get(chatId);
+    if (!entry) { entry = { timer: null }; m.set(chatId, entry); }
+    if (entry.timer) clearTimeout(entry.timer);
+    entry.timer = setTimeout(() => {
+        entry.timer = null;
+        flushPendingChat(ctx, chatId).catch(() => { });
+    }, EDIT_FLUSH_MS);
+    if (entry.timer.unref) entry.timer.unref();
+}
+
+async function flushPendingChat(ctx, chatId) {
+    const m = pendingMap(ctx);
+    const entry = m.get(chatId);
+    if (!entry) return;
+    if (entry.timer) { clearTimeout(entry.timer); entry.timer = null; }
+    if (!ctx.chats.get(chatId)?.data) { m.delete(chatId); return; }
+    try {
+        await writeCacheToDrive(ctx, chatId);
+        if (m.get(chatId) === entry) m.delete(chatId);
+    } catch (e) {
+        // keep cache; retry after the debounce
+        if (m.get(chatId) === entry) {
+            entry.timer = setTimeout(() => {
+                entry.timer = null;
+                flushPendingChat(ctx, chatId).catch(() => { });
+            }, EDIT_FLUSH_MS);
+            if (entry.timer.unref) entry.timer.unref();
+        }
+    }
+}
+
+// Append a new page to the chat cache only; Drive write is debounced.
+// Returns the updated chat payload immediately (no Drive round-trip).
+async function appendTurnCached(ctx, chatId, turn) {
+    const { userMessage, thinkMessage, assistantMessage, title, titleOverride, loopMessages, activePages } = turn;
+    const cached = ctx.chats.get(chatId);
+    const base = (cached && cached.data)
+        ? cached.data
+        : chatTree.normalizeChat({ chatID: chatId, title: title || 'New Chat', messages: [], activePages: {} });
+    const nextMessages = Array.isArray(base.messages) ? [...base.messages] : [];
     nextMessages.push(userMessage);
     if (Array.isArray(loopMessages) && loopMessages.length > 0) {
-        // full agentic loop verbatim: think / assistant(tool) / system(result) ... then final assistant
-        for (const m of loopMessages) if (m) nextMessages.push(m);
+        for (const mm of loopMessages) if (mm) nextMessages.push(mm);
     } else if (thinkMessage) {
         nextMessages.push(thinkMessage);
     }
     nextMessages.push(assistantMessage);
-
-    const nextActive = { ...chat.activePages, ...(cachedActive || {}) };
+    const nextActive = { ...(base.activePages || {}) };
     if (activePages && typeof activePages === 'object') {
         for (const k of Object.keys(activePages)) nextActive[k] = activePages[k];
     }
     if (userMessage && userMessage.turnId) {
         nextActive[userMessage.turnId] = userMessage.page || nextActive[userMessage.turnId] || 1;
     }
+    const payload = {
+        ...base,
+        chatID: chatId,
+        title: titleOverride || base.title || title || 'New Chat',
+        messages: nextMessages,
+        activePages: nextActive,
+    };
+    ctx.chats.set(chatId, { data: payload, at: cache.now(), modifiedTime: (cached && cached.modifiedTime) || null });
 
-    const finalTitle = titleOverride || fresh.title || title || 'New Chat';
-    const payload = { chatID: chatId, title: finalTitle, messages: nextMessages, activePages: nextActive };
-    const written = await drive.writeJson(ctx, chatsFolderId, `${chatId}.json`, payload);
-    ctx.chats.set(chatId, { data: payload, at: cache.now(), modifiedTime: (written && written.modifiedTime) || null });
+    markPending(ctx, chatId);
     return payload;
 }
 
@@ -394,7 +478,9 @@ async function deleteChat(ctx, chatId) {
         return { changed: true };
     });
 
-    // 5. drop cached chat (files expire via TTL)
+    // 5. drop cached chat + any pending edit flush (files expire via TTL)
+    clearPendingTimer(ctx, chatId);
+    pendingMap(ctx).delete(chatId);
     ctx.chats.delete(chatId);
     return true;
 }
@@ -431,10 +517,10 @@ async function renameChat(ctx, chatId, newTitle) {
         return { next, changed: true };
     });
 
-    // chats/<chatId>.json (fresh read)
-    const chat = await loadChat(ctx, chatId, { fresh: true });
-    chat.title = title;
-    await saveChat(ctx, chatId, chat);
+    // chats/<chatId>.json: mutate the cached chat, then write cache (no fresh read)
+    let chat = ctx.chats.get(chatId)?.data;
+    if (!chat) chat = await loadChat(ctx, chatId);
+    await saveChat(ctx, chatId, { ...chat, title });
     return title;
 }
 
@@ -476,6 +562,8 @@ module.exports = {
     loadChat,
     saveChat,
     appendTurn,
+    appendTurnCached,
+    flushPendingChat,
     setActivePages,
     deleteChat,
     ensureHistoryEntry,

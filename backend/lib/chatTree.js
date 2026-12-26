@@ -155,7 +155,7 @@ function pageCounts(rows, turnId, pgroup) {
     let edits = 0;
     let regens = 0;
     for (const k of kinds.values()) {
-        if (k === 'edit') edits++;
+        if (k === 'edit' || k === 'assistant-edit') edits++;
         else if (k === 'regen') regens++;
     }
     return { pages: kinds.size, edits, regens };

@@ -255,7 +255,9 @@ router.post('/importChat', requireAuth, async (req, res) => {
                         ...(m.memoryStatus ? { memoryStatus: m.memoryStatus } : {}),
                 }));
                 await stores.ensureHistoryEntry(req.ctx, chatId, cleanTitle);
-                await stores.saveChat(req.ctx, chatId, { title: cleanTitle, messages: normalized });
+                // cache-first: import = replace messages/title in the chat cache, write cache
+                const prev = req.ctx.chats.get(chatId)?.data || {};
+                await stores.saveChat(req.ctx, chatId, { ...prev, title: cleanTitle, messages: normalized, activePages: {} });
                 res.json({ chatId, title: cleanTitle });
         } catch (error) {
                 console.error('importChat error:', error);

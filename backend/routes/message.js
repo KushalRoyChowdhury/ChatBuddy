@@ -488,4 +488,87 @@ router.post('/message', requireAuth, async (req, res) => {
     }
 });
 
+// --- manual assistant response edit: append a new page (same tree logic as regen) ---
+router.post('/editResponse', requireAuth, async (req, res) => {
+        const chatId = String(req.query.chatId || (req.body && req.body.chatId) || '');
+        const { turnId, page: srcPage, content } = req.body || {};
+        if (!chatId) return res.status(400).json({ error: 'chatId required' });
+        if (!turnId) return res.status(400).json({ error: 'turnId required' });
+        if (typeof content !== 'string' || !content.trim()) return res.status(400).json({ error: 'content required' });
+        try {
+                const ctx = req.ctx;
+                let result = null;
+                await cache.withLock(ctx, 'chat:' + chatId, async () => {
+                        // cache-first: no Drive round-trip before ack
+                        const cachedChat = ctx.chats.get(chatId)?.data;
+                        const chat = cachedChat || await stores.loadChat(ctx, chatId);
+                        const user = await stores.loadUser(ctx);
+                        const rows = Array.isArray(chat.messages) ? chat.messages : [];
+
+                        // manual assistant edits share the prompt-edit quota (x/y limit)
+                        const counts = chatTree.pageCounts(rows, turnId, null);
+                        const unlocked = user.hasStarred === true;
+                        const B = config.LIMITS.BRANCH;
+                        const limit = unlocked ? B.EDIT_UNLOCKED : B.EDIT_FREE;
+                        if (counts.edits >= limit) {
+                                result = { limit: { kind: 'edit', limit, unlocked } };
+                                return;
+                        }
+
+                        const srcUser = rows.find(r => r.role === 'user' && r.turnId === turnId && (srcPage === undefined || srcPage === null || r.page === Number(srcPage)))
+                                || rows.find(r => r.role === 'user' && r.turnId === turnId);
+                        if (!srcUser) throw new Error('Turn not found');
+
+                        const newPage = chatTree.nextPage(rows, turnId);
+                        // share the prompt group like a regen: no user-bubble prompt switcher,
+                        // the branch shows as an assistant response variant instead
+                        const pgroup = chatTree.pgroupOf(srcUser);
+                        const parent = srcUser.parent || null;
+                        const srcAssistant = rows.find(r => r.id === chatTree.assistantIdFor(turnId, srcUser.page))
+                                || rows.find(r => r.role === 'assistant' && r.turnId === turnId && r.page === srcUser.page);
+
+                        const userMessage = {
+                                id: chatTree.userIdFor(turnId, newPage),
+                                turnId,
+                                page: newPage,
+                                parent,
+                                kind: 'assistant-edit',
+                                pgroup,
+                                role: 'user',
+                                content: srcUser.content,
+                                model: srcUser.model || '',
+                                hasFile: Array.isArray(srcUser.hasFile) && srcUser.hasFile.length > 0 ? srcUser.hasFile : null,
+                        };
+                        const assistantMessage = {
+                                id: chatTree.assistantIdFor(turnId, newPage),
+                                turnId,
+                                page: newPage,
+                                role: 'assistant',
+                                content: JSON.stringify({ action: 'none', target: [], title: '', response: content }),
+                                model: (srcAssistant && srcAssistant.model) || srcUser.model || '',
+                                memoryStatus: null,
+                        };
+
+                        const activePages = { ...(chat.activePages || {}), [turnId]: newPage };
+                        // history entry only writes for brand-new chats; don't block the ack
+                        stores.ensureHistoryEntry(ctx, chatId, chat.title || 'New Chat').catch(() => { });
+                        // ack from cache, debounce the Drive write (no Drive wait before ack)
+                        await stores.appendTurnCached(ctx, chatId, {
+                                userMessage,
+                                assistantMessage,
+                                thinkMessage: null,
+                                loopMessages: [],
+                                title: chat.title || 'New Chat',
+                                titleOverride: null,
+                                activePages,
+                        });
+                        result = { userMessage, assistantMessage, turnId, page: newPage, parent, kind: userMessage.kind, activePages };
+                });
+                res.json(result);
+        } catch (error) {
+                console.error('editResponse error:', error);
+                res.status(500).json({ error: error.message || 'Failed to save edit' });
+        }
+});
+
 module.exports = router;
